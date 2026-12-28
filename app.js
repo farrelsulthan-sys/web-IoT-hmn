@@ -1,210 +1,98 @@
 /* ==========================================================================
-   SiagaBanjir — EMQX MQTT Monitoring Dashboard (Read-Only)
+   SiagaBanjir — Live EMQX Monitoring Dashboard (Read-Only)
    --------------------------------------------------------------------------
-   Mendukung 2 mode:
-   1. Mode Simulasi Lokal — memakai skema JSON persis seperti firmware/main/main.c
-   2. Mode EMQX Live (WSS) — koneksi real via MQTT.js v5 ke broker EMQX Cloud
-      Serverless atau broker publik EMQX (wss://...:8084/mqtt)
-
-   Aturan topik (sesuai EMQX.md):
-   - siagabanjir/<NODE_ID>/data    (QoS 0, retain: tidak, JSON tiap 1 detik)
-   - siagabanjir/<NODE_ID>/status  (QoS 1, retain: ya, AMAN|WASPADA|SIAGA|AWAS)
-   - siagabanjir/<NODE_ID>/online  (QoS 1, retain: ya, online|offline Last Will)
-   - siagabanjir/<NODE_ID>/cmd     (TIDAK digunakan oleh dashboard read-only ini)
+   Mode simulasi/dummy telah dinonaktifkan. Dashboard otomatis terhubung dan
+   subscribe ke topik EMQX (sesuai EMQX.md) saat halaman dibuka:
+   - siagabanjir/<NODE_ID>/data    (QoS 0, retain: tidak)
+   - siagabanjir/<NODE_ID>/status  (QoS 1, retain: ya)
+   - siagabanjir/<NODE_ID>/online  (QoS 1, retain: ya — Last Will)
+   - siagabanjir/<NODE_ID>/cmd     (TIDAK digunakan — dashboard read-only)
    ========================================================================== */
 
 (() => {
   "use strict";
 
-  const H_PASANG_CM = 20.18;
+  const STORAGE_KEY_CFG = "siagabanjir-emqx-cfg";
+  const STORAGE_KEY_THEME = "siagabanjir-theme";
+
+  const DEFAULT_BROKER_URL = "wss://broker.emqx.io:8084/mqtt";
+  const DEFAULT_NODE_PATTERN = "+";
+  const DEFAULT_KEEP_ALIVE = 30;
+
   const H_BAHAYA_CM = 12.0;
   const AMBANG = { WASPADA: 4.0, SIAGA: 8.0, AWAS: 12.0 };
-  const TANK_MAX_CM = 16.0; // Skala visual tangki (12 cm berada pada 75% tinggi tangki)
-  const MAX_HISTORY = 32;
-  const MAX_MESSAGES = 80;
-  const SIM_INTERVAL_MS = 1600;
+  const TANK_MAX_CM = 16.0;
+  const MAX_HISTORY = 36;
+  const MAX_MESSAGES = 60;
   const VALID_STATUS = new Set(["AMAN", "WASPADA", "SIAGA", "AWAS"]);
 
-  const VIEW_META = {
-    overview: {
-      title: "Ringkasan SiagaBanjir",
-      subtitle: "Monitoring tinggi air, laju kenaikan, ramalan AI & status alarm via EMQX",
-    },
-    devices: {
-      title: "Daftar Node SiagaBanjir",
-      subtitle: "Auto-deteksi dari topik siagabanjir/<NODE_ID>/{data,status,online}",
-    },
-    messages: {
-      title: "Log Pesan MQTT",
-      subtitle: "Stream pesan read-only dengan penanda QoS & Retain",
-    },
-    broker: {
-      title: "Broker EMQX & Topik Subscribe",
-      subtitle: "Koneksi WebSocket TLS (wss://...:8084/mqtt) — unik per tab browser",
-    },
-  };
-
   function generateClientId() {
-    const randHex = Math.random().toString(16).slice(2, 8);
-    return `siagabanjir-web-${randHex}`;
+    return `siagabanjir-web-${Math.random().toString(16).slice(2, 8)}`;
   }
 
-  function statusFromHeight(h) {
-    if (h >= AMBANG.AWAS) return "AWAS";
-    if (h >= AMBANG.SIAGA) return "SIAGA";
-    if (h >= AMBANG.WASPADA) return "WASPADA";
-    return "AMAN";
-  }
-
-  function maxStatus(a, b) {
-    const rank = { AMAN: 0, WASPADA: 1, SIAGA: 2, AWAS: 3 };
-    const ra = rank[a] ?? 0;
-    const rb = rank[b] ?? 0;
-    return ra >= rb ? (a || "AMAN") : (b || "AMAN");
-  }
-
-  function createEmptyNode(nodeId) {
-    return {
-      id: nodeId,
-      online: "online",
-      status: "AMAN",
-      status_ambang: "AMAN",
-      status_ai: "-",
-      h: null,
-      h_pct: 0,
-      jarak: null,
-      laju: 0,
-      hujan: 0,
-      ramal: -1,
-      eta: -1,
-      servo: "-",
-      rssi: 0,
-      lastSeen: Date.now(),
-      hasData: false,
-      history: [],
-    };
-  }
-
-  function seedSimHistory(baseH, baseLaju, baseHujan) {
-    const list = [];
-    const now = Date.now();
-    let h = Math.max(0.8, baseH - 2.4);
-    let laju = baseLaju * 0.6;
-    for (let i = 21; i >= 0; i--) {
-      const progress = (21 - i) / 21;
-      h = clamp(h + (baseH - h) * 0.16 + rand(0.28), 0.5, 14.5);
-      laju = clamp(baseLaju * (0.5 + 0.5 * progress) + rand(0.35), -1.2, 6.5);
-      const ramal = Number(clamp(h + Math.max(0.1, laju * 0.35), 0.5, 15.8).toFixed(1));
-      list.push({
-        ts: now - i * 1600,
-        h: Number(h.toFixed(1)),
-        ramal,
-        laju: Number(laju.toFixed(2)),
-        hujan: Math.max(0, Math.round(baseHujan + rand(1.1))),
-      });
+  function loadSavedConfig() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_CFG) || "{}");
+      return {
+        brokerUrl:
+          typeof raw.brokerUrl === "string" && raw.brokerUrl.trim()
+            ? raw.brokerUrl.trim()
+            : DEFAULT_BROKER_URL,
+        nodeIdPattern:
+          typeof raw.nodeIdPattern === "string" && raw.nodeIdPattern.trim()
+            ? raw.nodeIdPattern.trim()
+            : DEFAULT_NODE_PATTERN,
+        keepAlive: clamp(Number(raw.keepAlive) || DEFAULT_KEEP_ALIVE, 10, 600),
+      };
+    } catch {
+      return {
+        brokerUrl: DEFAULT_BROKER_URL,
+        nodeIdPattern: DEFAULT_NODE_PATTERN,
+        keepAlive: DEFAULT_KEEP_ALIVE,
+      };
     }
-    return list;
   }
 
-  function createSimNodes() {
-    const now = Date.now();
-    const n1 = {
-      id: "node1",
-      online: "online",
-      status: "SIAGA",
-      status_ambang: "WASPADA",
-      status_ai: "SIAGA",
-      h: 7.4,
-      h_pct: 62,
-      jarak: 13.3,
-      laju: 2.45,
-      hujan: 2,
-      ramal: 9.8,
-      eta: 1.9,
-      servo: "auto",
-      rssi: -56,
-      lastSeen: now - 1200,
-      hasData: true,
-      history: seedSimHistory(7.4, 2.45, 2),
-    };
-    const n2 = {
-      id: "hulu-02",
-      online: "online",
-      status: "AMAN",
-      status_ambang: "AMAN",
-      status_ai: "AMAN",
-      h: 2.8,
-      h_pct: 23,
-      jarak: 18.1,
-      laju: 0.15,
-      hujan: 0,
-      ramal: 3.1,
-      eta: -1,
-      servo: "auto",
-      rssi: -64,
-      lastSeen: now - 1900,
-      hasData: true,
-      history: seedSimHistory(2.8, 0.15, 0),
-    };
-    const n3 = {
-      id: "jembatan-03",
-      online: "offline",
-      status: "WASPADA",
-      status_ambang: "WASPADA",
-      status_ai: "WASPADA",
-      h: 5.2,
-      h_pct: 43,
-      jarak: 15.6,
-      laju: 0.4,
-      hujan: 1,
-      ramal: 6.0,
-      eta: 17.0,
-      servo: "auto",
-      rssi: -82,
-      lastSeen: now - 9 * 60 * 1000,
-      hasData: true,
-      history: seedSimHistory(5.2, 0.4, 1),
-    };
-    return {
-      node1: n1,
-      "hulu-02": n2,
-      "jembatan-03": n3,
-    };
+  function saveConfig(brokerUrl, nodeIdPattern, keepAlive) {
+    // Hanya simpan konfigurasi non-sensitif (tanpa username/password)
+    try {
+      localStorage.setItem(
+        STORAGE_KEY_CFG,
+        JSON.stringify({ brokerUrl, nodeIdPattern, keepAlive })
+      );
+    } catch {
+      // Abaikan jika storage diblokir
+    }
   }
 
-  // Application State
+  const savedCfg = loadSavedConfig();
+
   const state = {
-    mode: "simulation", // simulation | live
-    connState: "simulation", // simulation | connecting | live | disconnected | error
+    connState: "connecting", // connecting | live | disconnected | error
     connError: "",
     streaming: true,
     metric: "water", // water | laju | hujan
-    view: "overview",
-    deviceFilter: "all",
-    deviceSearch: "",
-    topicFilter: "",
     channelFilter: "all",
-    qosFilter: "all",
-    nodeIdPattern: "+",
-    brokerUrl: "wss://broker.emqx.io:8084/mqtt",
+    brokerUrl: savedCfg.brokerUrl,
+    nodeIdPattern: savedCfg.nodeIdPattern,
+    keepAlive: savedCfg.keepAlive,
     clientId: generateClientId(),
-    keepAlive: 30,
-    extraTopics: [], // { pattern, qos }
     nodes: {},
-    activeNodeId: "node1",
+    activeNodeId: "",
     messages: [],
     selectedMsgId: null,
-    totalMsgsSession: 0,
     msgCounter: 1,
     hoverIndex: null,
     mqttClient: null,
-    simTimer: null,
-    clockTimer: null,
   };
 
-  // DOM helpers
+  // Helpers
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  function clamp(val, min, max) {
+    return Math.min(max, Math.max(min, val));
+  }
 
   function escapeHtml(str) {
     return String(str)
@@ -213,14 +101,6 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#039;");
-  }
-
-  function clamp(val, min, max) {
-    return Math.min(max, Math.max(min, val));
-  }
-
-  function rand(delta) {
-    return (Math.random() - 0.5) * 2 * delta;
   }
 
   function formatTime(ts, withSeconds = true) {
@@ -254,43 +134,49 @@
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
-  function showToast(message) {
+  function showToast(msg) {
     const el = $("#toast");
-    el.textContent = message;
+    el.textContent = msg;
     el.classList.remove("hidden");
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => el.classList.add("hidden"), 2800);
+    showToast._t = setTimeout(() => el.classList.add("hidden"), 2600);
   }
 
-  // Topic helper based on EMQX.md
-  function getCoreTopics(nodePattern = state.nodeIdPattern) {
-    const clean = (nodePattern || "+").trim() || "+";
+  function getCoreTopics(pattern = state.nodeIdPattern) {
+    const clean = (pattern || "+").trim() || "+";
     return [
-      {
-        topic: `siagabanjir/${clean}/data`,
-        qos: 0,
-        retain: "Tidak",
-        desc: "JSON telemetri tiap 1 dtk",
-      },
-      {
-        topic: `siagabanjir/${clean}/status`,
-        qos: 1,
-        retain: "Ya",
-        desc: "Status alarm (AMAN–AWAS)",
-      },
-      {
-        topic: `siagabanjir/${clean}/online`,
-        qos: 1,
-        retain: "Ya",
-        desc: "Liveness (Last Will)",
-      },
+      { topic: `siagabanjir/${clean}/data`, qos: 0, retain: "Tidak" },
+      { topic: `siagabanjir/${clean}/status`, qos: 1, retain: "Ya" },
+      { topic: `siagabanjir/${clean}/online`, qos: 1, retain: "Ya" },
     ];
   }
 
   function parseSiagaTopic(topic) {
-    const m = /^siagabanjir\/([^/]+)\/(data|status|online|cmd)$/.exec(topic);
+    const m = /^siagabanjir\/([^/]+)\/(data|status|online)$/.exec(topic);
     if (!m) return null;
     return { nodeId: m[1], channel: m[2] };
+  }
+
+  function createEmptyNode(nodeId) {
+    return {
+      id: nodeId,
+      online: "online",
+      status: "AMAN",
+      status_ambang: "AMAN",
+      status_ai: "-",
+      h: null,
+      h_pct: 0,
+      jarak: null,
+      laju: 0,
+      hujan: 0,
+      ramal: -1,
+      eta: -1,
+      servo: "-",
+      rssi: 0,
+      lastSeen: Date.now(),
+      hasData: false,
+      history: [],
+    };
   }
 
   function getActiveNode() {
@@ -305,11 +191,9 @@
     return null;
   }
 
-  // ========================================================================
   // Theme
-  // ========================================================================
   function initTheme() {
-    const saved = localStorage.getItem("siagabanjir-theme");
+    const saved = localStorage.getItem(STORAGE_KEY_THEME);
     applyTheme(saved === "dark" ? "dark" : "light");
   }
 
@@ -318,16 +202,198 @@
     const isDark = theme === "dark";
     $("#iconMoon").classList.toggle("hidden", isDark);
     $("#iconSun").classList.toggle("hidden", !isDark);
-    localStorage.setItem("siagabanjir-theme", theme);
+    localStorage.setItem(STORAGE_KEY_THEME, theme);
     renderCharts();
   }
 
-  // ========================================================================
-  // Incoming MQTT Message Handler (used by BOTH Simulation & EMQX Live!)
-  // ========================================================================
-  function handleIncomingMessage(topic, payloadText, qos = 0, retain = false, ts = Date.now(), isNew = true) {
+  // Modal controls
+  function openSettingsModal() {
+    $("#settingsModal").classList.remove("hidden");
+    renderTopicsPreview();
+  }
+
+  function closeSettingsModal() {
+    $("#settingsModal").classList.add("hidden");
+  }
+
+  // Connection UI state
+  function setConnUI(connState, errorMsg = "") {
+    state.connState = connState;
+    state.connError = errorMsg;
+
+    const pill = $("#connPill");
+    const dot = $("#connDot");
+    const label = $("#connLabel");
+    const errBox = $("#brokerErrorBox");
+    const errBanner = $("#connErrorBanner");
+    const errBannerText = $("#connErrorBannerText");
+    const hostLabel = state.brokerUrl.replace(/^wss?:\/\//i, "").replace(/\/.*$/, "");
+
+    $("#headerBrokerLabel").textContent = `${hostLabel} • siagabanjir/${state.nodeIdPattern}/...`;
+
+    pill.className = "conn-pill";
+    dot.className = "status-dot";
+
+    if (connState === "connecting") {
+      pill.classList.add("connecting");
+      dot.classList.add("connecting", "pulse");
+      label.textContent = "Menghubungkan...";
+      errBanner.classList.add("hidden");
+    } else if (connState === "live") {
+      if (state.streaming) {
+        pill.classList.add("live");
+        dot.classList.add("live", "pulse");
+        label.textContent = "Terhubung";
+      } else {
+        pill.classList.add("paused");
+        dot.classList.add("paused");
+        label.textContent = "Dijeda";
+      }
+      errBanner.classList.add("hidden");
+    } else if (connState === "disconnected") {
+      pill.classList.add("disconnected");
+      dot.classList.add("disconnected");
+      label.textContent = "Terputus";
+      errBanner.classList.add("hidden");
+    } else {
+      pill.classList.add("error");
+      dot.classList.add("error");
+      label.textContent = "Gagal";
+      errBannerText.textContent = errorMsg || "Gagal terhubung ke broker EMQX. Periksa pengaturan broker.";
+      errBanner.classList.remove("hidden");
+    }
+
+    if (errorMsg) {
+      errBox.textContent = errorMsg;
+      errBox.classList.remove("hidden");
+    } else {
+      errBox.classList.add("hidden");
+    }
+  }
+
+  // EMQX MQTT.js Live Client
+  function disconnectMqtt(quiet = false) {
+    if (state.mqttClient) {
+      try {
+        state.mqttClient.end(true);
+      } catch {
+        // Ignore close errors
+      }
+      state.mqttClient = null;
+    }
+    if (!quiet) {
+      setConnUI("disconnected");
+    }
+  }
+
+  function subscribeTopics() {
+    if (!state.mqttClient || !state.mqttClient.connected) return;
+    const topics = getCoreTopics(state.nodeIdPattern);
+    topics.forEach((t) => {
+      state.mqttClient.subscribe(t.topic, { qos: t.qos }, (err) => {
+        if (err) {
+          setConnUI("error", `Gagal subscribe ${t.topic}: ${err.message}`);
+        }
+      });
+    });
+  }
+
+  function connectEmqx(opts = {}) {
+    const url = (opts.url ?? $("#brokerUrl").value).trim();
+    const nodePattern = (opts.nodePattern ?? $("#nodeIdInput").value).trim() || "+";
+    const clientId = (opts.clientId ?? $("#clientId").value).trim() || generateClientId();
+    const keepalive = clamp(Number(opts.keepAlive ?? $("#keepAlive").value) || DEFAULT_KEEP_ALIVE, 10, 600);
+    const username = opts.username ?? $("#brokerUser").value.trim();
+    const password = opts.password ?? $("#brokerPass").value;
+
+    if (typeof window.mqtt === "undefined") {
+      setConnUI(
+        "error",
+        "Library MQTT.js gagal dimuat. Periksa koneksi internet untuk memuat unpkg.com/mqtt."
+      );
+      return;
+    }
+    if (!/^wss?:\/\//i.test(url)) {
+      setConnUI("error", "URL broker wajib memakai ws:// atau wss:// (contoh: wss://broker.emqx.io:8084/mqtt).");
+      return;
+    }
+    if (url.includes("ALAMAT_DEPLOYMENT")) {
+      setConnUI("error", "Ganti ALAMAT_DEPLOYMENT dengan alamat deployment EMQX Cloud Serverless kamu.");
+      return;
+    }
+
+    const patternChanged = nodePattern !== state.nodeIdPattern || url !== state.brokerUrl;
+
+    disconnectMqtt(true);
+
+    state.brokerUrl = url;
+    state.nodeIdPattern = nodePattern;
+    state.keepAlive = keepalive;
+    state.clientId = clientId;
+    $("#clientId").value = clientId;
+    saveConfig(url, nodePattern, keepalive);
+
+    if (patternChanged) {
+      state.nodes = {};
+      state.activeNodeId = "";
+      state.messages = [];
+      state.selectedMsgId = null;
+      renderAll(false);
+    }
+
+    renderTopicsPreview();
+    setConnUI("connecting");
+
+    const connectOpts = {
+      clientId,
+      keepalive,
+      clean: true,
+      reconnectPeriod: 4000,
+      connectTimeout: 12000,
+    };
+    if (username) connectOpts.username = username;
+    if (password) connectOpts.password = password;
+
+    try {
+      const client = window.mqtt.connect(url, connectOpts);
+      state.mqttClient = client;
+
+      client.on("connect", () => {
+        setConnUI("live");
+        subscribeTopics();
+      });
+
+      client.on("reconnect", () => {
+        setConnUI("connecting");
+      });
+
+      client.on("message", (topic, buf, packet) => {
+        const text = buf ? buf.toString() : "";
+        const qos = packet && typeof packet.qos === "number" ? packet.qos : 0;
+        const retain = Boolean(packet && packet.retain);
+        handleIncomingMessage(topic, text, qos, retain);
+      });
+
+      client.on("error", (err) => {
+        const msg = err && err.message ? err.message : "Koneksi broker gagal.";
+        setConnUI("error", `Error EMQX: ${msg}`);
+      });
+
+      client.on("close", () => {
+        if (state.mqttClient && state.connState !== "error") {
+          setConnUI("disconnected");
+        }
+      });
+    } catch (err) {
+      setConnUI("error", `Gagal memulai koneksi: ${err.message}`);
+    }
+  }
+
+  // Incoming message handler
+  function handleIncomingMessage(topic, payloadText, qos, retain) {
+    const ts = Date.now();
     const parsed = parseSiagaTopic(topic);
-    const channel = parsed ? parsed.channel : "custom";
+    const channel = parsed ? parsed.channel : "other";
     let payloadObj = null;
 
     if (channel === "data") {
@@ -338,26 +404,21 @@
       }
     }
 
-    const size = new TextEncoder().encode(payloadText).length;
-    const msg = {
-      id: `msg-${state.msgCounter++}`,
-      ts,
-      topic,
-      channel,
-      qos,
-      retain: Boolean(retain),
-      payloadText,
-      payloadObj,
-      size,
-      isNew,
-    };
-
-    if (state.streaming || !isNew) {
-      state.messages.unshift(msg);
+    if (state.streaming) {
+      state.messages.unshift({
+        id: `msg-${state.msgCounter++}`,
+        ts,
+        topic,
+        channel,
+        qos,
+        retain,
+        payloadText,
+        payloadObj,
+        isNew: true,
+      });
       if (state.messages.length > MAX_MESSAGES) {
         state.messages.pop();
       }
-      state.totalMsgsSession += 1;
     }
 
     if (parsed) {
@@ -373,14 +434,10 @@
       if (channel === "online") {
         const val = payloadText.trim().toLowerCase();
         node.online = val === "offline" ? "offline" : "online";
-        if (val === "online") {
-          node.lastSeen = ts;
-        }
+        if (node.online === "online") node.lastSeen = ts;
       } else if (channel === "status") {
         const st = payloadText.trim().toUpperCase();
-        if (VALID_STATUS.has(st)) {
-          node.status = st;
-        }
+        if (VALID_STATUS.has(st)) node.status = st;
         node.lastSeen = ts;
       } else if (channel === "data" && payloadObj && typeof payloadObj === "object") {
         const h = Number(payloadObj.h);
@@ -434,364 +491,13 @@
       }
     }
 
-    if (isNew && state.streaming) {
+    if (state.streaming) {
       renderAll(true);
     }
   }
 
   // ========================================================================
-  // Real EMQX WebSocket Client (MQTT.js v5)
-  // ========================================================================
-  function setConnUI(connState, errorMsg = "") {
-    state.connState = connState;
-    state.connError = errorMsg;
-
-    const pill = $("#connPill");
-    const dot = $("#connDot");
-    const label = $("#connLabel");
-    const sideDot = $("#sidebarDot");
-    const sideLabel = $("#sidebarConnState");
-    const badge = $("#brokerStatusBadge");
-    const errBox = $("#brokerErrorBox");
-    const banner = $("#modeBanner");
-    const bannerText = $("#modeBannerText");
-    const connectBtn = $("#connectBtn");
-    const disconnectBtn = $("#disconnectBtn");
-
-    pill.className = "conn-pill";
-    dot.className = "status-dot";
-    sideDot.className = "status-dot";
-    banner.className = "demo-banner";
-
-    if (connState === "simulation") {
-      label.textContent = state.streaming ? "Simulasi Aktif" : "Simulasi Dijeda";
-      sideLabel.textContent = "Mode Simulasi";
-      badge.className = "badge badge-teal";
-      badge.textContent = "Simulasi";
-      if (state.streaming) {
-        dot.classList.add("pulse");
-        sideDot.classList.add("pulse");
-      } else {
-        pill.classList.add("paused");
-        dot.classList.add("paused");
-        sideDot.classList.add("paused");
-      }
-      bannerText.innerHTML =
-        '<strong>Mode Simulasi Lokal:</strong> Menampilkan skema data asli <code>siagabanjir/&lt;NODE_ID&gt;/data</code>. Buka menu <strong>Broker EMQX &amp; Topik</strong> untuk menyambung langsung ke <code>wss://...:8084/mqtt</code> (read-only).';
-      connectBtn.disabled = false;
-      connectBtn.textContent = "Hubungkan ke EMQX";
-      disconnectBtn.classList.add("hidden");
-    } else if (connState === "connecting") {
-      pill.classList.add("connecting");
-      dot.classList.add("connecting", "pulse");
-      sideDot.classList.add("connecting", "pulse");
-      label.textContent = "Menghubungkan...";
-      sideLabel.textContent = "Menghubungkan";
-      badge.className = "badge badge-waspada";
-      badge.textContent = "Connecting";
-      bannerText.innerHTML = `<strong>Menghubungkan ke EMQX:</strong> <code>${escapeHtml(
-        state.brokerUrl
-      )}</code> dengan Client ID <code>${escapeHtml(state.clientId)}</code>...`;
-      connectBtn.disabled = true;
-      connectBtn.textContent = "Menghubungkan...";
-      disconnectBtn.classList.remove("hidden");
-    } else if (connState === "live") {
-      pill.classList.add("live");
-      dot.classList.add("live", "pulse");
-      sideDot.classList.add("live", "pulse");
-      label.textContent = state.streaming ? "EMQX Terhubung" : "EMQX (Dijeda)";
-      sideLabel.textContent = "EMQX Live";
-      badge.className = "badge badge-aman";
-      badge.textContent = "Terhubung";
-      banner.classList.add("live-banner");
-      bannerText.innerHTML = `<strong>Terhubung ke EMQX (Read-Only):</strong> Subscribe aktif pada <code>siagabanjir/${escapeHtml(
-        state.nodeIdPattern
-      )}/{data,status,online}</code>. Client ID: <code>${escapeHtml(state.clientId)}</code>.`;
-      connectBtn.disabled = false;
-      connectBtn.textContent = "Hubungkan Ulang";
-      disconnectBtn.classList.remove("hidden");
-    } else if (connState === "error" || connState === "disconnected") {
-      pill.classList.add("error");
-      dot.classList.add("error");
-      sideDot.classList.add("error");
-      label.textContent = connState === "error" ? "Gagal Koneksi" : "Terputus";
-      sideLabel.textContent = connState === "error" ? "Error EMQX" : "Terputus";
-      badge.className = "badge badge-awas";
-      badge.textContent = connState === "error" ? "Error" : "Terputus";
-      bannerText.innerHTML = `<strong>Koneksi EMQX ${
-        connState === "error" ? "gagal" : "terputus"
-      }.</strong> Periksa URL WebSocket (<code>wss://...:8084/mqtt</code>), username/password, atau ACL Authorization di EMQX.`;
-      connectBtn.disabled = false;
-      connectBtn.textContent = "Coba Hubungkan Lagi";
-      disconnectBtn.classList.remove("hidden");
-    }
-
-    if (errorMsg) {
-      errBox.textContent = errorMsg;
-      errBox.classList.remove("hidden");
-    } else {
-      errBox.classList.add("hidden");
-    }
-  }
-
-  function disconnectMqtt(quiet = false) {
-    if (state.mqttClient) {
-      try {
-        state.mqttClient.end(true);
-      } catch {
-        // Ignore teardown errors
-      }
-      state.mqttClient = null;
-    }
-    if (!quiet && state.mode === "live") {
-      setConnUI("disconnected");
-    }
-  }
-
-  function subscribeLiveTopics() {
-    if (!state.mqttClient || !state.mqttClient.connected) return;
-    const core = getCoreTopics(state.nodeIdPattern);
-    core.forEach((item) => {
-      state.mqttClient.subscribe(item.topic, { qos: item.qos }, (err) => {
-        if (err) {
-          setConnUI("error", `Gagal subscribe ${item.topic}: ${err.message}`);
-        }
-      });
-    });
-    state.extraTopics.forEach((item) => {
-      state.mqttClient.subscribe(item.pattern, { qos: item.qos });
-    });
-  }
-
-  function connectToEmqx() {
-    if (typeof window.mqtt === "undefined") {
-      setConnUI(
-        "error",
-        "Library MQTT.js belum termuat (periksa koneksi internet/CDN unpkg.com)."
-      );
-      showToast("MQTT.js CDN tidak tersedia.");
-      return;
-    }
-
-    const url = $("#brokerUrl").value.trim();
-    const nodePattern = $("#nodeIdInput").value.trim() || "+";
-    const clientId = $("#clientId").value.trim() || generateClientId();
-    const keepalive = clamp(Number($("#keepAlive").value) || 30, 10, 600);
-    const username = $("#brokerUser").value.trim();
-    const password = $("#brokerPass").value;
-
-    if (!/^wss?:\/\//i.test(url)) {
-      setConnUI(
-        "error",
-        "URL tidak valid. Browser wajib menggunakan ws:// atau wss:// (contoh: wss://broker.emqx.io:8084/mqtt)."
-      );
-      return;
-    }
-    if (url.includes("ALAMAT_DEPLOYMENT")) {
-      setConnUI(
-        "error",
-        "Ganti ALAMAT_DEPLOYMENT dengan alamat deployment EMQX Cloud Serverless kamu dari halaman Overview."
-      );
-      return;
-    }
-
-    stopSimulation();
-    disconnectMqtt(true);
-
-    state.mode = "live";
-    state.brokerUrl = url;
-    state.nodeIdPattern = nodePattern;
-    state.clientId = clientId;
-    state.keepAlive = keepalive;
-    $("#clientId").value = clientId;
-    $("#sidebarBrokerHost").textContent = url.replace(/^wss?:\/\//i, "").replace(/\/.*$/, "");
-
-    // Clear simulated nodes & logs so only real EMQX data appears
-    state.nodes = {};
-    state.activeNodeId = "";
-    state.messages = [];
-    state.selectedMsgId = null;
-    state.totalMsgsSession = 0;
-
-    renderCoreTopicsTable();
-    renderAll(false);
-    setConnUI("connecting");
-
-    const options = {
-      clientId,
-      keepalive,
-      clean: true,
-      reconnectPeriod: 4000,
-      connectTimeout: 12000,
-    };
-    if (username) options.username = username;
-    if (password) options.password = password;
-
-    try {
-      const client = window.mqtt.connect(url, options);
-      state.mqttClient = client;
-
-      client.on("connect", () => {
-        setConnUI("live");
-        subscribeLiveTopics();
-        showToast("Terhubung ke broker EMQX. Menunggu pesan sensor...");
-      });
-
-      client.on("reconnect", () => {
-        setConnUI("connecting");
-      });
-
-      client.on("message", (topic, payloadBuffer, packet) => {
-        const text = payloadBuffer ? payloadBuffer.toString() : "";
-        const qos = packet && typeof packet.qos === "number" ? packet.qos : 0;
-        const retain = Boolean(packet && packet.retain);
-        handleIncomingMessage(topic, text, qos, retain, Date.now(), true);
-      });
-
-      client.on("error", (err) => {
-        const msg = err && err.message ? err.message : "Koneksi broker gagal.";
-        setConnUI("error", `Error EMQX: ${msg}`);
-      });
-
-      client.on("close", () => {
-        if (state.mode === "live" && state.connState !== "error") {
-          setConnUI("disconnected");
-        }
-      });
-    } catch (err) {
-      setConnUI("error", `Gagal memulai koneksi: ${err.message}`);
-    }
-  }
-
-  // ========================================================================
-  // Simulation Mode (matching SiagaBanjir JSON schema)
-  // ========================================================================
-  function stopSimulation() {
-    if (state.simTimer) {
-      clearInterval(state.simTimer);
-      state.simTimer = null;
-    }
-  }
-
-  function startSimulationMode(showNotice = false) {
-    disconnectMqtt(true);
-    stopSimulation();
-
-    state.mode = "simulation";
-    state.streaming = true;
-    state.nodes = createSimNodes();
-    state.activeNodeId = "node1";
-    state.messages = [];
-    state.selectedMsgId = null;
-    state.totalMsgsSession = 0;
-
-    // Seed initial realistic messages matching EMQX.md QoS/Retain
-    Object.values(state.nodes).forEach((n) => {
-      handleIncomingMessage(`siagabanjir/${n.id}/online`, n.online, 1, true, n.lastSeen, false);
-      handleIncomingMessage(`siagabanjir/${n.id}/status`, n.status, 1, true, n.lastSeen, false);
-      const dataObj = buildDataPayload(n);
-      handleIncomingMessage(
-        `siagabanjir/${n.id}/data`,
-        JSON.stringify(dataObj),
-        0,
-        false,
-        n.lastSeen,
-        false
-      );
-    });
-    if (state.messages.length) {
-      state.selectedMsgId = state.messages[0].id;
-    }
-
-    $("#sidebarBrokerHost").textContent = "broker.emqx.io:8084";
-    updateStreamButtons();
-    setConnUI("simulation");
-    renderCoreTopicsTable();
-    renderAll(false);
-
-    state.simTimer = setInterval(simulateTick, SIM_INTERVAL_MS);
-    if (showNotice) showToast("Beralih ke Mode Simulasi lokal.");
-  }
-
-  function buildDataPayload(node) {
-    return {
-      h: node.h,
-      h_pct: node.h_pct,
-      jarak: node.jarak,
-      laju: node.laju,
-      hujan: node.hujan,
-      status: node.status,
-      status_ai: node.status_ai,
-      ramal: node.ramal,
-      status_ambang: node.status_ambang,
-      eta: node.eta,
-      servo: node.servo,
-      rssi: node.rssi,
-    };
-  }
-
-  function simulateTick() {
-    if (state.mode !== "simulation" || !state.streaming) return;
-
-    const onlineNodes = Object.values(state.nodes).filter((n) => n.online === "online");
-    onlineNodes.forEach((node) => {
-      const prevStatus = node.status;
-      const drift = node.id === "node1" ? Math.sin(Date.now() / 11000) * 0.55 : rand(0.22);
-      const nextH = Number(clamp((node.h ?? 3) + drift + rand(0.2), 0.8, 13.8).toFixed(1));
-      const nextLaju = Number(clamp((nextH - (node.h ?? nextH)) * 4.5 + rand(0.25), -0.8, 5.2).toFixed(2));
-      const nextRamal = Number(clamp(nextH + Math.max(0.05, nextLaju * 0.42), 0.8, 15.2).toFixed(1));
-      const stAmbang = statusFromHeight(nextH);
-      const stAi = statusFromHeight(nextRamal);
-      const stFinal = maxStatus(stAi, stAmbang);
-      const eta =
-        nextLaju > 0.05 && nextH < H_BAHAYA_CM
-          ? Number(((H_BAHAYA_CM - nextH) / nextLaju).toFixed(1))
-          : -1;
-
-      const payloadObj = {
-        h: nextH,
-        h_pct: Math.round((nextH / H_BAHAYA_CM) * 100),
-        jarak: Number((H_PASANG_CM - nextH / 0.9615).toFixed(1)),
-        laju: nextLaju,
-        hujan:
-          node.id === "node1"
-            ? Math.max(0, Math.round(node.hujan + rand(1.1)))
-            : Math.random() > 0.82
-            ? 1
-            : 0,
-        status: stFinal,
-        status_ai: stAi,
-        ramal: nextRamal,
-        status_ambang: stAmbang,
-        eta,
-        servo: "auto",
-        rssi: Math.round(clamp(node.rssi + rand(2.2), -85, -45)),
-      };
-
-      handleIncomingMessage(
-        `siagabanjir/${node.id}/data`,
-        JSON.stringify(payloadObj),
-        0,
-        false,
-        Date.now(),
-        true
-      );
-
-      if (stFinal !== prevStatus) {
-        handleIncomingMessage(
-          `siagabanjir/${node.id}/status`,
-          stFinal,
-          1,
-          true,
-          Date.now(),
-          true
-        );
-      }
-    });
-  }
-
-  // ========================================================================
-  // HiDPI Canvas Charts
+  // Canvas Charts (HiDPI)
   // ========================================================================
   function prepareCanvas(canvas) {
     const rect = canvas.getBoundingClientRect();
@@ -861,9 +567,9 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(
-        state.mode === "live"
-          ? "Menunggu data masuk dari broker EMQX..."
-          : "Belum cukup data untuk menampilkan grafik.",
+        state.connState === "connecting"
+          ? "Menghubungkan ke broker EMQX..."
+          : `Menunggu data dari siagabanjir/${state.nodeIdPattern}/data...`,
         w / 2,
         h / 2
       );
@@ -878,87 +584,46 @@
     if (state.metric === "water") {
       showThresholds = true;
       series = [
-        {
-          key: "h",
-          label: "Tinggi air (cm)",
-          color: getCssVar("--chart-water"),
-          unit: "cm",
-          values: hist.map((p) => p.h),
-        },
-        {
-          key: "ramal",
-          label: "Ramalan AI (cm)",
-          color: getCssVar("--chart-ramal"),
-          unit: "cm",
-          values: hist.map((p) => p.ramal),
-          dashed: true,
-        },
+        { key: "h", label: "Tinggi air", color: getCssVar("--chart-water"), unit: "cm", values: hist.map((p) => p.h) },
+        { key: "ramal", label: "Ramalan AI", color: getCssVar("--chart-ramal"), unit: "cm", values: hist.map((p) => p.ramal), dashed: true },
       ];
-      $("#trendSubtitle").innerHTML = `Node <code>${escapeHtml(
-        node.id
-      )}</code> — tinggi air (<code>h</code>) &amp; ramalan AI (<code>ramal</code>) dengan ambang 4 / 8 / 12 cm`;
+      $("#trendSubtitle").innerHTML = `Node <code>${escapeHtml(node.id)}</code> — tinggi air &amp; ramalan AI`;
     } else if (state.metric === "laju") {
       series = [
-        {
-          key: "laju",
-          label: "Laju kenaikan (cm/mnt)",
-          color: getCssVar("--chart-laju"),
-          unit: "cm/mnt",
-          values: hist.map((p) => p.laju),
-        },
+        { key: "laju", label: "Laju (cm/mnt)", color: getCssVar("--chart-laju"), unit: "cm/mnt", values: hist.map((p) => p.laju) },
       ];
-      $("#trendSubtitle").innerHTML = `Node <code>${escapeHtml(
-        node.id
-      )}</code> — laju kenaikan air regresi 30 detik terakhir`;
+      $("#trendSubtitle").innerHTML = `Node <code>${escapeHtml(node.id)}</code> — laju kenaikan air`;
     } else {
       series = [
-        {
-          key: "hujan",
-          label: "Sentuhan hujan (kali / 6 dtk)",
-          color: getCssVar("--chart-hujan"),
-          unit: "x",
-          values: hist.map((p) => p.hujan),
-        },
+        { key: "hujan", label: "Hujan (x/6 dtk)", color: getCssVar("--chart-hujan"), unit: "x", values: hist.map((p) => p.hujan) },
       ];
-      $("#trendSubtitle").innerHTML = `Node <code>${escapeHtml(
-        node.id
-      )}</code> — frekuensi sentuhan air pada panel hujan`;
+      $("#trendSubtitle").innerHTML = `Node <code>${escapeHtml(node.id)}</code> — sentuhan panel hujan`;
     }
 
     legendEl.innerHTML =
       series
         .map((s) =>
           s.dashed
-            ? `<span class="legend-item"><span class="legend-dash" style="border-color:${s.color}"></span>${escapeHtml(
-                s.label
-              )}</span>`
-            : `<span class="legend-item"><span class="legend-swatch" style="background:${s.color}"></span>${escapeHtml(
-                s.label
-              )}</span>`
+            ? `<span class="legend-item"><span class="legend-dash" style="border-color:${s.color}"></span>${escapeHtml(s.label)}</span>`
+            : `<span class="legend-item"><span class="legend-swatch" style="background:${s.color}"></span>${escapeHtml(s.label)}</span>`
         )
         .join("") +
       (showThresholds
-        ? `<span class="legend-item"><span class="legend-dash" style="border-color:${getCssVar(
-            "--waspada"
-          )}"></span>WASPADA 4 cm</span>
-           <span class="legend-item"><span class="legend-dash" style="border-color:${getCssVar(
-             "--siaga"
-           )}"></span>SIAGA 8 cm</span>
-           <span class="legend-item"><span class="legend-dash" style="border-color:${getCssVar(
-             "--awas"
-           )}"></span>AWAS 12 cm</span>`
+        ? `<span class="legend-item"><span class="legend-dash" style="border-color:${getCssVar("--waspada")}"></span>4 cm</span>
+           <span class="legend-item"><span class="legend-dash" style="border-color:${getCssVar("--siaga")}"></span>8 cm</span>
+           <span class="legend-item"><span class="legend-dash" style="border-color:${getCssVar("--awas")}"></span>12 cm</span>`
         : "");
 
-    const padL = 44;
-    const padR = 16;
-    const padT = 14;
-    const padB = 28;
+    const padL = 42;
+    const padR = 14;
+    const padT = 12;
+    const padB = 26;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
 
     const allVals = series.flatMap((s) => s.values).filter((v) => Number.isFinite(v));
-    let yMin = showThresholds ? 0 : Math.floor(Math.min(0, ...allVals) - 0.5);
-    let yMax = showThresholds
+    const yMin = showThresholds ? 0 : Math.floor(Math.min(0, ...allVals) - 0.5);
+    const yMax = showThresholds
       ? Math.max(14, Math.ceil(Math.max(...allVals, 12) + 1))
       : Math.max(2, Math.ceil(Math.max(...allVals, 1) * 1.2));
     const ySpan = yMax - yMin || 1;
@@ -970,9 +635,8 @@
     ctx.font = '11px "JetBrains Mono", monospace';
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    const yTicks = 4;
-    for (let i = 0; i <= yTicks; i++) {
-      const ratio = i / yTicks;
+    for (let i = 0; i <= 4; i++) {
+      const ratio = i / 4;
       const val = yMin + (1 - ratio) * ySpan;
       const y = padT + ratio * plotH;
       ctx.beginPath();
@@ -981,12 +645,11 @@
       ctx.strokeStyle = gridColor;
       ctx.lineWidth = 1;
       ctx.stroke();
-
       ctx.fillStyle = axisColor;
-      ctx.fillText(showThresholds ? val.toFixed(0) : val.toFixed(1), padL - 8, y);
+      ctx.fillText(showThresholds ? val.toFixed(0) : val.toFixed(1), padL - 7, y);
     }
 
-    // Threshold lines for water chart
+    // Threshold lines
     if (showThresholds) {
       [
         { val: AMBANG.WASPADA, color: getCssVar("--waspada") },
@@ -1010,16 +673,16 @@
     // X labels
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    const xStep = Math.max(1, Math.floor(hist.length / 5));
-    for (let i = 0; i < hist.length; i += xStep) {
+    const step = Math.max(1, Math.floor(hist.length / 5));
+    for (let i = 0; i < hist.length; i += step) {
       ctx.fillStyle = axisColor;
-      ctx.fillText(formatTime(hist[i].ts, true), xAt(i), padT + plotH + 9);
+      ctx.fillText(formatTime(hist[i].ts, true), xAt(i), padT + plotH + 8);
     }
 
-    // Series rendering
+    // Series
     series.forEach((s) => {
       const pts = s.values
-        .map((v, i) => (Number.isFinite(v) ? { x: xAt(i), y: yAt(v), v } : null))
+        .map((v, i) => (Number.isFinite(v) ? { x: xAt(i), y: yAt(v) } : null))
         .filter(Boolean);
       if (pts.length < 2) return;
 
@@ -1055,7 +718,7 @@
         }
       });
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = s.dashed ? 2 : 2.5;
+      ctx.lineWidth = s.dashed ? 2 : 2.4;
       ctx.stroke();
       ctx.restore();
 
@@ -1069,7 +732,7 @@
       ctx.stroke();
     });
 
-    // Hover tooltip
+    // Tooltip
     if (state.hoverIndex !== null && state.hoverIndex >= 0 && state.hoverIndex < hist.length) {
       const idx = state.hoverIndex;
       const hx = xAt(idx);
@@ -1083,42 +746,34 @@
       ctx.stroke();
       ctx.restore();
 
-      const point = hist[idx];
+      const pt = hist[idx];
       const tooltip = $("#trendTooltip");
       tooltip.innerHTML = `
-        <div class="tooltip-time">${escapeHtml(formatTime(point.ts, true))}</div>
+        <div class="tooltip-time">${escapeHtml(formatTime(pt.ts, true))}</div>
         ${series
           .map((s) => {
-            const val = s.values[idx];
+            const v = s.values[idx];
             return `<div class="tooltip-row">
-              <span class="tooltip-name">
-                <span class="legend-swatch" style="background:${s.color}"></span>
-                ${escapeHtml(s.key === "h" ? "Tinggi" : s.key === "ramal" ? "Ramal AI" : s.key === "laju" ? "Laju" : "Hujan")}
-              </span>
-              <strong class="mono">${Number.isFinite(val) ? `${val} ${s.unit}` : "-"}</strong>
+              <span class="tooltip-name"><span class="legend-swatch" style="background:${s.color}"></span>${escapeHtml(s.key === "h" ? "Tinggi" : s.key === "ramal" ? "AI" : s.key === "laju" ? "Laju" : "Hujan")}</span>
+              <strong class="mono">${Number.isFinite(v) ? `${v} ${s.unit}` : "-"}</strong>
             </div>`;
           })
           .join("")}
       `;
       tooltip.classList.remove("hidden");
-      tooltip.style.left = `${Math.max(8, hx + 170 > w ? hx - 170 : hx + 12)}px`;
-      tooltip.style.top = "12px";
+      tooltip.style.left = `${Math.max(8, hx + 165 > w ? hx - 165 : hx + 12)}px`;
+      tooltip.style.top = "10px";
     } else {
       $("#trendTooltip").classList.add("hidden");
     }
   }
 
   function renderCharts() {
-    if (state.view !== "overview") return;
     renderTrendChart();
     const node = getActiveNode();
     const hist = node ? node.history.slice(-16) : [];
     drawSparkline("sparkHeight", hist.map((p) => p.h), getCssVar("--chart-water"));
-    drawSparkline(
-      "sparkRamal",
-      hist.map((p) => p.ramal),
-      getCssVar("--chart-ramal")
-    );
+    drawSparkline("sparkRamal", hist.map((p) => p.ramal), getCssVar("--chart-ramal"));
   }
 
   // ========================================================================
@@ -1132,43 +787,20 @@
     return '<span class="badge badge-aman"><span class="badge-dot"></span>AMAN</span>';
   }
 
-  function onlineBadge(online) {
-    if (online === "offline") {
-      return '<span class="badge badge-awas"><span class="badge-dot"></span>Offline</span>';
-    }
-    return '<span class="badge badge-aman"><span class="badge-dot"></span>Online</span>';
-  }
-
-  function signalBars(rssi, online) {
-    if (online === "offline" || !rssi) {
-      return `<span class="signal-bars"><span></span><span></span><span></span><span></span></span><span class="mono muted-xs">--</span>`;
-    }
-    const level = rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -78 ? 2 : 1;
-    const cls = level >= 3 ? "on" : "warn";
-    let bars = "";
-    for (let i = 1; i <= 4; i++) {
-      bars += `<span class="${i <= level ? cls : ""}"></span>`;
-    }
-    return `<span class="signal-bars">${bars}</span><span class="mono">${rssi} dBm</span>`;
-  }
-
   function renderActiveNodeSelect() {
-    const select = $("#activeNodeSelect");
+    const sel = $("#activeNodeSelect");
     const keys = Object.keys(state.nodes);
     if (!keys.length) {
-      select.innerHTML = '<option value="">(Menunggu node...)</option>';
-      select.disabled = true;
+      sel.innerHTML = '<option value="">Menunggu node...</option>';
+      sel.disabled = true;
       return;
     }
-    select.disabled = false;
+    sel.disabled = false;
     const current = getActiveNode();
-    select.innerHTML = keys
+    sel.innerHTML = keys
       .map((id) => {
-        const n = state.nodes[id];
-        const tag = n.online === "offline" ? " [offline]" : "";
-        return `<option value="${escapeHtml(id)}" ${
-          current && current.id === id ? "selected" : ""
-        }>${escapeHtml(id)}${tag}</option>`;
+        const tag = state.nodes[id].online === "offline" ? " (offline)" : "";
+        return `<option value="${escapeHtml(id)}" ${current && current.id === id ? "selected" : ""}>${escapeHtml(id)}${tag}</option>`;
       })
       .join("");
   }
@@ -1180,9 +812,8 @@
     const statusCard = $("#kpiStatusCard");
     const staleChip = $("#kpiWaterStale");
 
-    $("#navDeviceCount").textContent = String(Object.keys(state.nodes).length);
-    $("#navMsgCount").textContent = String(state.messages.length);
-    $("#statTotalMsgs").textContent = state.totalMsgsSession.toLocaleString("id-ID");
+    $("#nodeCountBadge").textContent = String(Object.keys(state.nodes).length);
+    $("#msgCountBadge").textContent = String(state.messages.length);
 
     if (!node || !node.hasData) {
       staleBanner.classList.add("hidden");
@@ -1197,11 +828,14 @@
       $("#kpiStatusAmbang").textContent = "-";
       $("#kpiStatusAi").textContent = "-";
       $("#kpiRamal").textContent = "--";
+      $("#kpiRamalUnit").textContent = "cm";
+      $("#kpiEta").className = "delta neutral mono";
       $("#kpiEta").textContent = "ETA: -";
       $("#kpiLaju").textContent = "--";
+      $("#kpiHujan").className = "delta neutral";
       $("#kpiHujan").textContent = "Hujan: -";
       $("#kpiServo").textContent = "servo: -";
-      $("#gaugeNodeTitle").textContent = "Node: menunggu data";
+      $("#gaugeNodeTitle").textContent = "-";
       $("#gaugeOnlineBadge").className = "badge badge-slate mono";
       $("#gaugeOnlineBadge").textContent = "-";
       $("#tankFill").style.height = "0%";
@@ -1216,16 +850,9 @@
     const isOffline = node.online === "offline";
     const stLower = (node.status || "AMAN").toLowerCase();
 
-    // EMQX.md rule: saat online berisi offline, tampilkan data sebagai data lama
     staleBanner.classList.toggle("hidden", !isOffline);
     if (isOffline) {
-      $("#staleBannerText").innerHTML = `<strong>Node <code>${escapeHtml(
-        node.id
-      )}</code> Offline — Data Lama:</strong> Topik <code>siagabanjir/${escapeHtml(
-        node.id
-      )}/online</code> berisi <code>offline</code>. Nilai di bawah adalah pembacaan terakhir (${formatRelative(
-        node.lastSeen
-      )}).`;
+      $("#staleBannerText").innerHTML = `<strong>Node <code>${escapeHtml(node.id)}</code> Offline — Data Lama:</strong> Pembacaan terakhir ${formatRelative(node.lastSeen)}.`;
     }
 
     waterCard.classList.toggle("is-stale", isOffline);
@@ -1248,13 +875,13 @@
       $("#kpiRamalUnit").textContent = "cm";
     } else {
       $("#kpiRamal").textContent = "N/A";
-      $("#kpiRamalUnit").textContent = "AI siap nanti";
+      $("#kpiRamalUnit").textContent = "";
     }
 
     const etaEl = $("#kpiEta");
     if (node.eta >= 0) {
       etaEl.className = `delta ${stLower === "aman" ? "waspada" : stLower} mono`;
-      etaEl.textContent = `ETA AWAS: ${node.eta.toFixed(1)} mnt`;
+      etaEl.textContent = `ETA: ${node.eta.toFixed(1)} mnt`;
     } else {
       etaEl.className = "delta neutral mono";
       etaEl.textContent = "ETA: tidak naik";
@@ -1267,42 +894,38 @@
       hujanEl.textContent = `Hujan: ${node.hujan}x/6d`;
     } else {
       hujanEl.className = "delta neutral";
-      hujanEl.textContent = "Tidak hujan (0x)";
+      hujanEl.textContent = "Tidak hujan";
     }
     $("#kpiServo").textContent = `servo: ${node.servo}`;
 
-    // Vertical tank gauge
-    $("#gaugeNodeTitle").textContent = `Node: ${node.id}${isOffline ? " (Data Lama)" : ""}`;
+    $("#gaugeNodeTitle").textContent = `${node.id}${isOffline ? " (Data Lama)" : ""}`;
     const gBadge = $("#gaugeOnlineBadge");
     gBadge.className = `badge ${isOffline ? "badge-awas" : "badge-aman"} mono`;
     gBadge.textContent = isOffline ? "offline" : "online";
 
-    const fillPct = clamp(((node.h ?? 0) / TANK_MAX_CM) * 100, 0, 100);
     const fillEl = $("#tankFill");
     fillEl.className = `tank-fill ${stLower}`;
-    fillEl.style.height = `${fillPct}%`;
+    fillEl.style.height = `${clamp(((node.h ?? 0) / TANK_MAX_CM) * 100, 0, 100)}%`;
 
     const ramalLine = $("#tankRamalLine");
     if (node.ramal >= 0) {
-      const rPct = clamp((node.ramal / TANK_MAX_CM) * 100, 0, 98);
-      ramalLine.style.bottom = `${rPct}%`;
+      ramalLine.style.bottom = `${clamp((node.ramal / TANK_MAX_CM) * 100, 0, 98)}%`;
       ramalLine.classList.remove("hidden");
     } else {
       ramalLine.classList.add("hidden");
     }
 
-    $("#specJarak").textContent = node.jarak !== null && node.jarak >= 0 ? `${node.jarak} cm` : "Gagal (-1)";
+    $("#specJarak").textContent = node.jarak !== null && node.jarak >= 0 ? `${node.jarak} cm` : "-1 (gagal)";
     $("#specServo").textContent = node.servo;
     $("#specRssi").textContent = isOffline ? "-- dBm" : `${node.rssi} dBm`;
     $("#statLastUpdate").textContent = formatTime(node.lastSeen, true);
   }
 
-  function renderOverviewNodes() {
-    const grid = $("#overviewNodeGrid");
+  function renderNodesGrid() {
+    const grid = $("#nodesGrid");
     const list = Object.values(state.nodes);
     if (!list.length) {
-      grid.innerHTML =
-        '<div class="empty-state">Belum ada node terdeteksi. Pastikan ESP32 mengirim ke <code>siagabanjir/&lt;NODE_ID&gt;/data</code>.</div>';
+      grid.innerHTML = `<div class="empty-state">Menunggu pesan dari <code>siagabanjir/${escapeHtml(state.nodeIdPattern)}/#</code>...</div>`;
       return;
     }
 
@@ -1315,21 +938,21 @@
             <div class="node-tile-head">
               <div>
                 <div class="node-name mono">${escapeHtml(n.id)}</div>
-                <div class="node-loc">${
+                <div class="node-state">${
                   n.online === "offline"
                     ? '<span style="color:var(--awas);font-weight:600">Offline • Data Lama</span>'
-                    : "Online • Live"
+                    : "Online"
                 }</div>
               </div>
               ${alarmBadge(n.status)}
             </div>
             <div class="node-metrics">
               <div class="node-metric-item">
-                <span>Tinggi air</span>
-                <strong class="mono">${n.h !== null ? `${n.h} cm (${n.h_pct}%)` : "--"}</strong>
+                <span>Tinggi</span>
+                <strong class="mono">${n.h !== null ? `${n.h} cm` : "--"}</strong>
               </div>
               <div class="node-metric-item">
-                <span>Ramalan AI</span>
+                <span>AI</span>
                 <strong class="mono">${n.ramal >= 0 ? `${n.ramal} cm` : "-"}</strong>
               </div>
               <div class="node-metric-item">
@@ -1338,11 +961,11 @@
               </div>
               <div class="node-metric-item">
                 <span>Hujan</span>
-                <strong class="mono">${n.hasData ? `${n.hujan}x/6d` : "--"}</strong>
+                <strong class="mono">${n.hasData ? `${n.hujan}x` : "--"}</strong>
               </div>
             </div>
             <div class="node-tile-foot">
-              <span class="mono">${n.online === "offline" ? "No signal" : `${n.rssi} dBm`}</span>
+              <span class="mono">${n.online === "offline" ? "-- dBm" : `${n.rssi} dBm`}</span>
               <span>${formatRelative(n.lastSeen)}</span>
             </div>
           </article>
@@ -1355,304 +978,127 @@
         state.activeNodeId = el.getAttribute("data-select-node");
         renderActiveNodeSelect();
         renderKpisAndGauge();
-        renderOverviewNodes();
+        renderNodesGrid();
         renderCharts();
       });
     });
   }
 
-  function renderRecentFeed(highlightNew = false) {
+  function renderLog(highlightNew = false) {
     const feed = $("#recentFeed");
-    const items = state.messages.slice(0, 7);
-    if (!items.length) {
+    const filtered = state.messages.filter(
+      (m) => state.channelFilter === "all" || m.channel === state.channelFilter
+    );
+
+    if (!filtered.length) {
       feed.innerHTML = '<div class="empty-state">Belum ada pesan masuk.</div>';
       return;
     }
 
-    feed.innerHTML = items
-      .map(
-        (m) => `
-        <div class="feed-item ${highlightNew && m.isNew ? "new-flash" : ""}" data-open-msg="${escapeHtml(m.id)}">
-          <div class="feed-item-top">
-            <span class="feed-topic mono">${escapeHtml(m.topic)}</span>
-            <span class="feed-time mono">${formatTime(m.ts, true)}</span>
-          </div>
-          <div class="feed-payload mono">${escapeHtml(m.payloadText)}</div>
-        </div>
-      `
-      )
-      .join("");
-
-    items.forEach((m) => (m.isNew = false));
-
-    feed.querySelectorAll("[data-open-msg]").forEach((el) => {
-      el.addEventListener("click", () => {
-        state.selectedMsgId = el.getAttribute("data-open-msg");
-        switchView("messages");
-        renderInspector();
-      });
-    });
-  }
-
-  function renderDevicesTable() {
-    const q = state.deviceSearch.trim().toLowerCase();
-    const filtered = Object.values(state.nodes).filter((n) => {
-      const matchFilter =
-        state.deviceFilter === "all" ||
-        (state.deviceFilter === "offline"
-          ? n.online === "offline"
-          : n.status === state.deviceFilter);
-      const matchQuery = !q || n.id.toLowerCase().includes(q) || `siagabanjir/${n.id}`.toLowerCase().includes(q);
-      return matchFilter && matchQuery;
-    });
-
-    const tbody = $("#devicesTableBody");
-    if (!filtered.length) {
-      tbody.innerHTML =
-        '<tr><td colspan="10" class="empty-state">Belum ada node yang sesuai dengan filter.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = filtered
-      .map(
-        (n) => `
-        <tr class="clickable-row" data-pick-node="${escapeHtml(n.id)}">
-          <td>
-            <div class="device-cell-title mono">${escapeHtml(n.id)}</div>
-            <div class="device-cell-sub mono">siagabanjir/${escapeHtml(n.id)}</div>
-          </td>
-          <td>${onlineBadge(n.online)}${
-            n.online === "offline" ? ' <span class="badge badge-slate">Data Lama</span>' : ""
-          }</td>
-          <td>${alarmBadge(n.status)}</td>
-          <td class="mono">${n.h !== null ? `${n.h} cm (${n.h_pct}%)` : "--"}</td>
-          <td class="mono">${n.ramal >= 0 ? `${escapeHtml(n.status_ai)} (${n.ramal} cm)` : "-"}</td>
-          <td class="mono">${n.hasData ? `${n.laju} cm/m` : "--"} <span class="muted-xs">${
-            n.eta >= 0 ? `• ETA ${n.eta}m` : ""
-          }</span></td>
-          <td class="mono">${n.hasData ? `${n.hujan}x/6d` : "--"}</td>
-          <td><span class="badge badge-slate mono">${escapeHtml(n.servo)}</span></td>
-          <td>${signalBars(n.rssi, n.online)}</td>
-          <td class="muted-xs">${formatRelative(n.lastSeen)}</td>
-        </tr>
-      `
-      )
-      .join("");
-
-    tbody.querySelectorAll("[data-pick-node]").forEach((row) => {
-      row.addEventListener("click", () => {
-        state.activeNodeId = row.getAttribute("data-pick-node");
-        switchView("overview");
-        renderAll(false);
-      });
-    });
-  }
-
-  function renderMessagesTable(highlightNew = false) {
-    const q = state.topicFilter.trim().toLowerCase();
-    const filtered = state.messages.filter((m) => {
-      const matchChannel = state.channelFilter === "all" || m.channel === state.channelFilter;
-      const matchQos = state.qosFilter === "all" || String(m.qos) === state.qosFilter;
-      const matchQ =
-        !q || m.topic.toLowerCase().includes(q) || m.payloadText.toLowerCase().includes(q);
-      return matchChannel && matchQos && matchQ;
-    });
-
-    const tbody = $("#messagesTableBody");
-    if (!filtered.length) {
-      tbody.innerHTML =
-        '<tr><td colspan="5" class="empty-state">Tidak ada pesan MQTT yang cocok dengan filter.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = filtered
+    feed.innerHTML = filtered
       .map((m) => {
-        const selected = m.id === state.selectedMsgId ? "selected" : "";
+        const sel = m.id === state.selectedMsgId ? "selected" : "";
         const flash = highlightNew && m.isNew ? "new-flash" : "";
-        const qosClass = m.qos === 2 ? "badge-waspada" : m.qos === 1 ? "badge-teal" : "badge-slate";
         return `
-          <tr class="${selected} ${flash}" data-msg-id="${escapeHtml(m.id)}">
-            <td class="mono">${formatTime(m.ts, true)}</td>
-            <td><span class="topic-chip">${escapeHtml(m.topic)}</span></td>
-            <td>
-              <span class="badge ${qosClass} mono">QoS ${m.qos}</span>
-              ${m.retain ? '<span class="badge badge-waspada">Retain</span>' : ""}
-            </td>
-            <td class="payload-cell mono">${escapeHtml(m.payloadText)}</td>
-            <td class="mono muted-xs">${m.size} B</td>
-          </tr>
+          <div class="feed-item ${sel} ${flash}" data-msg-id="${escapeHtml(m.id)}">
+            <div class="feed-item-top">
+              <div class="feed-topic-wrap">
+                <span class="feed-topic mono">${escapeHtml(m.topic)}</span>
+                <span class="badge ${m.qos === 1 ? "badge-teal" : "badge-slate"} mono">Q${m.qos}</span>
+                ${m.retain ? '<span class="badge badge-waspada">R</span>' : ""}
+              </div>
+              <span class="feed-time mono">${formatTime(m.ts, true)}</span>
+            </div>
+            <div class="feed-payload mono">${escapeHtml(m.payloadText)}</div>
+          </div>
         `;
       })
       .join("");
 
     filtered.forEach((m) => (m.isNew = false));
 
-    tbody.querySelectorAll("[data-msg-id]").forEach((row) => {
-      row.addEventListener("click", () => {
-        state.selectedMsgId = row.getAttribute("data-msg-id");
-        renderMessagesTable(false);
+    feed.querySelectorAll("[data-msg-id]").forEach((el) => {
+      el.addEventListener("click", () => {
+        state.selectedMsgId = el.getAttribute("data-msg-id");
+        renderLog(false);
         renderInspector();
       });
     });
   }
 
   function renderInspector() {
+    const box = $("#inlineInspector");
     const msg = state.messages.find((m) => m.id === state.selectedMsgId);
-    const meta = $("#payloadMeta");
-    const viewer = $("#payloadViewer");
-    const copyBtn = $("#copyPayloadBtn");
-
     if (!msg) {
-      meta.classList.add("hidden");
-      viewer.textContent = "Pilih salah satu pesan pada tabel untuk melihat detail payload.";
-      copyBtn.disabled = true;
+      box.classList.add("hidden");
       return;
     }
-
-    meta.classList.remove("hidden");
+    box.classList.remove("hidden");
     $("#inspTopic").textContent = msg.topic;
-    $("#inspTime").textContent = `${formatTime(msg.ts, true)} (${formatRelative(msg.ts)})`;
-    $("#inspQos").textContent = `QoS ${msg.qos} • Retain: ${msg.retain ? "Ya" : "Tidak"}`;
-    viewer.textContent = msg.payloadObj
+    $("#inspMeta").textContent = `${formatTime(msg.ts, true)} • QoS ${msg.qos}${msg.retain ? " • Retain" : ""}`;
+    $("#payloadViewer").textContent = msg.payloadObj
       ? JSON.stringify(msg.payloadObj, null, 2)
       : msg.payloadText;
-    copyBtn.disabled = false;
   }
 
-  function renderCoreTopicsTable() {
-    const core = getCoreTopics(state.nodeIdPattern);
-    $("#coreTopicsBody").innerHTML = core
+  function renderTopicsPreview() {
+    const pattern = ($("#nodeIdInput").value || state.nodeIdPattern || "+").trim() || "+";
+    const topics = getCoreTopics(pattern);
+    $("#coreTopicsBody").innerHTML = topics
       .map(
         (t) => `
         <tr>
           <td><span class="topic-chip">${escapeHtml(t.topic)}</span></td>
           <td><span class="badge ${t.qos === 1 ? "badge-teal" : "badge-slate"} mono">QoS ${t.qos}</span></td>
           <td>${t.retain === "Ya" ? '<span class="badge badge-waspada">Ya</span>' : '<span class="muted-xs">Tidak</span>'}</td>
-          <td class="muted-xs">${escapeHtml(t.desc)}</td>
         </tr>
       `
       )
       .join("");
-    $("#cmdNodeLabel").textContent = (state.nodeIdPattern || "+").trim() || "+";
-    $("#sidebarTopicCount").textContent = `${core.length + state.extraTopics.length} topik`;
-  }
-
-  function renderExtraTopics() {
-    const list = $("#extraTopicList");
-    if (!state.extraTopics.length) {
-      list.innerHTML = '<li class="muted-xs">Belum ada topik tambahan.</li>';
-      renderCoreTopicsTable();
-      return;
-    }
-    list.innerHTML = state.extraTopics
-      .map(
-        (t, idx) => `
-        <li class="topic-item">
-          <div class="topic-item-left">
-            <span class="topic-item-name mono">${escapeHtml(t.pattern)}</span>
-            <span class="badge badge-teal mono">QoS ${t.qos}</span>
-          </div>
-          <button class="icon-trash" type="button" data-remove-topic="${idx}">Hapus</button>
-        </li>
-      `
-      )
-      .join("");
-
-    renderCoreTopicsTable();
-
-    list.querySelectorAll("[data-remove-topic]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.getAttribute("data-remove-topic"));
-        const removed = state.extraTopics.splice(idx, 1)[0];
-        if (state.mqttClient && state.mqttClient.connected && removed) {
-          state.mqttClient.unsubscribe(removed.pattern);
-        }
-        renderExtraTopics();
-        showToast("Topik tambahan dihapus.");
-      });
-    });
+    $("#cmdTopicPreview").textContent = `siagabanjir/${pattern}/cmd`;
   }
 
   function renderAll(highlightNew = false) {
     renderActiveNodeSelect();
     renderKpisAndGauge();
-    renderOverviewNodes();
-    renderRecentFeed(highlightNew);
-    renderDevicesTable();
-    renderMessagesTable(highlightNew);
+    renderNodesGrid();
+    renderLog(highlightNew);
     renderInspector();
     renderCharts();
   }
 
-  // ========================================================================
-  // Navigation & Controls
-  // ========================================================================
-  function switchView(viewName) {
-    if (!VIEW_META[viewName]) return;
-    state.view = viewName;
-
-    $$(".nav-item").forEach((btn) => {
-      btn.classList.toggle("active", btn.getAttribute("data-view") === viewName);
-    });
-    $$(".view").forEach((sec) => {
-      sec.classList.toggle("active", sec.id === `view-${viewName}`);
-    });
-
-    $("#pageTitle").textContent = VIEW_META[viewName].title;
-    $("#pageSubtitle").textContent = VIEW_META[viewName].subtitle;
-
-    closeSidebar();
-    if (viewName === "overview") requestAnimationFrame(renderCharts);
-  }
-
-  function openSidebar() {
-    $("#sidebar").classList.add("open");
-    $("#sidebarBackdrop").classList.add("open");
-  }
-
-  function closeSidebar() {
-    $("#sidebar").classList.remove("open");
-    $("#sidebarBackdrop").classList.remove("open");
-  }
-
-  function updateStreamButtons() {
-    const btn = $("#toggleStreamBtn");
-    btn.setAttribute("aria-pressed", String(!state.streaming));
-    $("#streamIconPause").classList.toggle("hidden", !state.streaming);
-    $("#streamIconPlay").classList.toggle("hidden", state.streaming);
-    $("#streamBtnLabel").textContent = state.streaming ? "Jeda" : "Lanjutkan";
-  }
-
-  function toggleStreaming() {
-    state.streaming = !state.streaming;
-    updateStreamButtons();
-    setConnUI(state.connState, state.connError);
-    showToast(state.streaming ? "Pembaruan tampilan dilanjutkan." : "Pembaruan tampilan dijeda.");
-  }
-
+  // Events
   function bindEvents() {
-    $$(".nav-item").forEach((btn) =>
-      btn.addEventListener("click", () => switchView(btn.getAttribute("data-view")))
-    );
-    $$("[data-jump-view]").forEach((btn) =>
-      btn.addEventListener("click", () => switchView(btn.getAttribute("data-jump-view")))
-    );
-
-    $("#mobileMenuBtn").addEventListener("click", openSidebar);
-    $("#sidebarClose").addEventListener("click", closeSidebar);
-    $("#sidebarBackdrop").addEventListener("click", closeSidebar);
-
     $("#themeToggle").addEventListener("click", () => {
       const curr = document.documentElement.getAttribute("data-theme") || "light";
       applyTheme(curr === "dark" ? "light" : "dark");
     });
 
-    $("#toggleStreamBtn").addEventListener("click", toggleStreaming);
+    $("#toggleStreamBtn").addEventListener("click", () => {
+      state.streaming = !state.streaming;
+      $("#toggleStreamBtn").setAttribute("aria-pressed", String(!state.streaming));
+      $("#streamIconPause").classList.toggle("hidden", !state.streaming);
+      $("#streamIconPlay").classList.toggle("hidden", state.streaming);
+      $("#streamBtnLabel").textContent = state.streaming ? "Jeda" : "Lanjutkan";
+      setConnUI(state.connState, state.connError);
+      showToast(state.streaming ? "Pembaruan dilanjutkan." : "Pembaruan dijeda.");
+    });
+
+    $("#openSettingsBtn").addEventListener("click", openSettingsModal);
+    $("#connPill").addEventListener("click", openSettingsModal);
+    $("#bannerRetryBtn").addEventListener("click", openSettingsModal);
+    $("#closeSettingsBtn").addEventListener("click", closeSettingsModal);
+    $("#settingsModal").addEventListener("click", (e) => {
+      if (e.target === $("#settingsModal")) closeSettingsModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeSettingsModal();
+    });
 
     $("#activeNodeSelect").addEventListener("change", (e) => {
       state.activeNodeId = e.target.value;
       renderKpisAndGauge();
-      renderOverviewNodes();
+      renderNodesGrid();
       renderCharts();
     });
 
@@ -1664,16 +1110,15 @@
       });
     });
 
-    // Trend hover tooltip
     const trendCanvas = $("#trendChart");
     trendCanvas.addEventListener("mousemove", (e) => {
       const node = getActiveNode();
       if (!node || node.history.length < 2) return;
       const rect = trendCanvas.getBoundingClientRect();
-      const padL = 44;
-      const padR = 16;
-      const relX = e.clientX - rect.left - padL;
+      const padL = 42;
+      const padR = 14;
       const plotW = rect.width - padL - padR;
+      const relX = e.clientX - rect.left - padL;
       state.hoverIndex =
         relX < 0 || relX > plotW ? null : Math.round((relX / plotW) * (node.history.length - 1));
       renderTrendChart();
@@ -1683,114 +1128,69 @@
       renderTrendChart();
     });
 
-    // Device filters
-    $("#deviceSearch").addEventListener("input", (e) => {
-      state.deviceSearch = e.target.value;
-      renderDevicesTable();
-    });
-    $$("[data-device-filter]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.deviceFilter = btn.getAttribute("data-device-filter");
-        $$("[data-device-filter]").forEach((b) => b.classList.toggle("active", b === btn));
-        renderDevicesTable();
-      });
-    });
-
-    // Log filters
-    $("#topicFilter").addEventListener("input", (e) => {
-      state.topicFilter = e.target.value;
-      renderMessagesTable(false);
-    });
     $("#channelFilter").addEventListener("change", (e) => {
       state.channelFilter = e.target.value;
-      renderMessagesTable(false);
+      renderLog(false);
     });
-    $("#qosFilter").addEventListener("change", (e) => {
-      state.qosFilter = e.target.value;
-      renderMessagesTable(false);
-    });
+
     $("#clearLogBtn").addEventListener("click", () => {
       state.messages = [];
       state.selectedMsgId = null;
-      renderMessagesTable(false);
-      renderRecentFeed(false);
+      renderLog(false);
       renderInspector();
-      $("#navMsgCount").textContent = "0";
-      showToast("Log pesan dibersihkan.");
+      $("#msgCountBadge").textContent = "0";
+    });
+
+    $("#closeInspectorBtn").addEventListener("click", () => {
+      state.selectedMsgId = null;
+      renderLog(false);
+      renderInspector();
     });
 
     $("#copyPayloadBtn").addEventListener("click", async () => {
       const msg = state.messages.find((m) => m.id === state.selectedMsgId);
       if (!msg) return;
-      const content = msg.payloadObj ? JSON.stringify(msg.payloadObj, null, 2) : msg.payloadText;
+      const text = msg.payloadObj ? JSON.stringify(msg.payloadObj, null, 2) : msg.payloadText;
       try {
-        await navigator.clipboard.writeText(content);
-        showToast("Payload disalin ke clipboard.");
+        await navigator.clipboard.writeText(text);
+        showToast("Payload disalin.");
       } catch {
-        showToast("Gagal menyalin otomatis. Silakan salin manual.");
+        showToast("Gagal menyalin otomatis.");
       }
     });
 
-    // EMQX Form presets & actions
+    // Modal Broker Form
     $("#presetEmqxPublic").addEventListener("click", () => {
-      $("#brokerUrl").value = "wss://broker.emqx.io:8084/mqtt";
+      $("#brokerUrl").value = DEFAULT_BROKER_URL;
       $("#brokerUser").value = "";
       $("#brokerPass").value = "";
       $("#keepAlive").value = "30";
-      showToast("Preset EMQX publik dimuat.");
     });
 
     $("#presetEmqxCloud").addEventListener("click", () => {
       $("#brokerUrl").value = "wss://ALAMAT_DEPLOYMENT.ala.asia-southeast1.emqxsl.com:8084/mqtt";
       $("#keepAlive").value = "30";
-      showToast("Isi ALAMAT_DEPLOYMENT & akun dasbor EMQX Cloud.");
     });
 
     $("#regenClientIdBtn").addEventListener("click", () => {
       state.clientId = generateClientId();
       $("#clientId").value = state.clientId;
-      showToast("Client ID baru dibuat.");
     });
 
-    $("#nodeIdInput").addEventListener("input", (e) => {
-      state.nodeIdPattern = e.target.value.trim() || "+";
-      renderCoreTopicsTable();
-    });
+    $("#nodeIdInput").addEventListener("input", renderTopicsPreview);
 
     $("#brokerForm").addEventListener("submit", (e) => {
       e.preventDefault();
-      connectToEmqx();
+      connectEmqx();
+      if (state.connState !== "error") {
+        closeSettingsModal();
+        showToast("Menghubungkan ke EMQX...");
+      }
     });
 
     $("#disconnectBtn").addEventListener("click", () => {
       disconnectMqtt(false);
       showToast("Koneksi EMQX diputuskan.");
-    });
-
-    $("#useSimBtn").addEventListener("click", () => startSimulationMode(true));
-
-    // Extra subscribe topics
-    $("#addTopicForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const input = $("#newTopicInput");
-      const pattern = input.value.trim();
-      const qos = Number($("#newTopicQos").value);
-      if (!pattern) return;
-      if (/\/cmd$/i.test(pattern)) {
-        showToast("Topik cmd tidak diizinkan pada dashboard monitoring read-only.");
-        return;
-      }
-      if (state.extraTopics.some((t) => t.pattern === pattern)) {
-        showToast("Topik tambahan tersebut sudah terdaftar.");
-        return;
-      }
-      state.extraTopics.push({ pattern, qos });
-      if (state.mqttClient && state.mqttClient.connected) {
-        state.mqttClient.subscribe(pattern, { qos });
-      }
-      input.value = "";
-      renderExtraTopics();
-      showToast(`Topik "${pattern}" ditambahkan.`);
     });
 
     window.addEventListener("resize", () => {
@@ -1801,16 +1201,28 @@
 
   function init() {
     initTheme();
+    $("#brokerUrl").value = state.brokerUrl;
+    $("#nodeIdInput").value = state.nodeIdPattern;
+    $("#keepAlive").value = String(state.keepAlive);
     $("#clientId").value = state.clientId;
-    bindEvents();
-    renderExtraTopics();
-    startSimulationMode(false);
 
-    state.clockTimer = setInterval(() => {
-      if (state.view === "overview") renderOverviewNodes();
-      if (state.view === "devices") renderDevicesTable();
+    bindEvents();
+    renderTopicsPreview();
+    renderAll(false);
+
+    // Langsung terhubung & subscribe EMQX saat halaman siap
+    connectEmqx();
+
+    setInterval(() => {
+      if (Object.keys(state.nodes).length) {
+        renderNodesGrid();
+      }
     }, 10000);
   }
 
-  init();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
 })();
