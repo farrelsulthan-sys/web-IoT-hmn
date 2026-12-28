@@ -3,12 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IoT Monitor — MQTT Dashboard</title>
-  <meta name="description" content="Dashboard monitoring data sensor dari broker MQTT secara real-time (mode tampilan simulasi)." />
+  <title>SiagaBanjir — Dashboard Monitoring EMQX</title>
+  <meta name="description" content="Dashboard monitoring real-time SiagaBanjir berbasis MQTT over WebSocket (EMQX, read-only)." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <!-- MQTT.js v5 browser bundle untuk koneksi real ke broker EMQX via WSS -->
+  <script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -21,12 +23,14 @@
         <div class="brand">
           <div class="brand-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2 12h4l3-7 4 14 3-7h6" />
+              <path d="M2 16c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4.5 0 3 1.5 4.5 0" />
+              <path d="M2 11c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4.5 0 3 1.5 4.5 0" />
+              <path d="M12 3v4" />
             </svg>
           </div>
           <div class="brand-text">
-            <span class="brand-name">IoT Monitor</span>
-            <span class="brand-sub">web-IoT-hmn</span>
+            <span class="brand-name">SiagaBanjir</span>
+            <span class="brand-sub">EMQX Monitor</span>
           </div>
         </div>
         <button class="icon-btn sidebar-close" id="sidebarClose" type="button" aria-label="Tutup menu">
@@ -50,12 +54,13 @@
 
         <button class="nav-item" type="button" data-view="devices">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="4" width="16" height="16" rx="2" />
-            <rect x="9" y="9" width="6" height="6" rx="1" />
-            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+            <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+            <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+            <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+            <circle cx="12" cy="20" r="1" />
           </svg>
-          <span>Perangkat</span>
-          <span class="nav-badge" id="navDeviceCount">5</span>
+          <span>Node Sensor</span>
+          <span class="nav-badge" id="navDeviceCount">0</span>
         </button>
 
         <button class="nav-item" type="button" data-view="messages">
@@ -67,13 +72,13 @@
           <span class="nav-badge mono" id="navMsgCount">0</span>
         </button>
 
-        <div class="nav-group-label">Konfigurasi</div>
+        <div class="nav-group-label">Koneksi Broker</div>
         <button class="nav-item" type="button" data-view="broker">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09c-.74-.02-1.25.4-1.51 1z" />
           </svg>
-          <span>Broker &amp; Topik</span>
+          <span>Broker EMQX &amp; Topik</span>
         </button>
       </nav>
 
@@ -81,13 +86,16 @@
         <div class="broker-mini-card">
           <div class="broker-mini-head">
             <span class="status-dot pulse" id="sidebarDot"></span>
-            <span class="broker-mini-label">Mode Simulasi UI</span>
+            <span class="broker-mini-label" id="sidebarConnState">Mode Simulasi</span>
           </div>
-          <div class="broker-mini-host mono" id="sidebarBrokerHost">broker.hivemq.com:8884</div>
+          <div class="broker-mini-host mono" id="sidebarBrokerHost">broker.emqx.io:8084</div>
           <div class="broker-mini-meta">
-            <span>Subscribe: <strong class="mono" id="sidebarTopicCount">4 topik</strong></span>
+            <span>Sub: <strong class="mono" id="sidebarTopicCount">3 topik</strong></span>
             <span>Read-only</span>
           </div>
+          <button class="btn btn-secondary btn-sm btn-block mt-8" type="button" data-jump-view="broker" id="sidebarBrokerBtn">
+            Atur Koneksi EMQX
+          </button>
         </div>
       </div>
     </aside>
@@ -105,18 +113,23 @@
             </svg>
           </button>
           <div>
-            <h1 class="page-title" id="pageTitle">Ringkasan Monitoring</h1>
-            <p class="page-subtitle" id="pageSubtitle">Telemetri sensor MQTT real-time — tampilan demo (data simulasi)</p>
+            <h1 class="page-title" id="pageTitle">Ringkasan SiagaBanjir</h1>
+            <p class="page-subtitle" id="pageSubtitle">Monitoring tinggi air, laju kenaikan, ramalan AI &amp; status alarm via EMQX</p>
           </div>
         </div>
 
         <div class="topbar-right">
-          <div class="conn-pill" id="connPill" title="Saat ini menampilkan data simulasi lokal">
+          <label class="node-picker" title="Pilih node yang ditampilkan pada grafik & KPI">
+            <span class="node-picker-label">Node</span>
+            <select class="select-input mono" id="activeNodeSelect" aria-label="Pilih node aktif"></select>
+          </label>
+
+          <button class="conn-pill" id="connPill" type="button" data-jump-view="broker" title="Klik untuk mengatur koneksi broker EMQX">
             <span class="status-dot pulse" id="connDot"></span>
             <span id="connLabel">Simulasi Aktif</span>
-          </div>
+          </button>
 
-          <button class="btn btn-secondary" id="toggleStreamBtn" type="button" aria-pressed="false">
+          <button class="btn btn-secondary" id="toggleStreamBtn" type="button" aria-pressed="false" title="Jeda atau lanjutkan pembaruan tampilan">
             <svg id="streamIconPause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="6" y="4" width="4" height="16" rx="1" />
               <rect x="14" y="4" width="4" height="16" rx="1" />
@@ -148,15 +161,27 @@
 
       <!-- Main Content -->
       <main class="content">
-        <!-- Info Banner -->
-        <div class="demo-banner" role="status">
+        <!-- Mode / Offline Banner -->
+        <div class="demo-banner" id="modeBanner" role="status">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="10" />
             <line x1="12" y1="16" x2="12" y2="12" />
             <line x1="12" y1="8" x2="12.01" y2="8" />
           </svg>
-          <p>
-            <strong>Mode Pratinjau UI (Monitoring Only):</strong> Seluruh angka, grafik, dan pesan MQTT di bawah adalah <strong>data simulasi lokal</strong>. Halaman ini siap di-deploy ke Vercel dan nantinya mudah dihubungkan ke broker MQTT WebSocket (WSS) asli.
+          <p id="modeBannerText">
+            <strong>Mode Simulasi Lokal:</strong> Menampilkan skema data asli <code>siagabanjir/&lt;NODE_ID&gt;/data</code>. Buka menu <strong>Broker EMQX &amp; Topik</strong> untuk menyambung langsung ke <code>wss://...:8084/mqtt</code> (read-only).
+          </p>
+        </div>
+
+        <!-- Stale Data Banner (shown when selected node online === 'offline') -->
+        <div class="stale-banner hidden" id="staleBanner" role="alert">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <p id="staleBannerText">
+            <strong>Node Offline — Data Lama:</strong> Topik <code>online</code> berisi <code>offline</code> (Last Will). Nilai yang ditampilkan adalah pembacaan terakhir sebelum alat terputus.
           </p>
         </div>
 
@@ -164,82 +189,81 @@
         <section class="view active" id="view-overview" aria-label="Ringkasan monitoring">
           <!-- KPI Row -->
           <div class="kpi-grid">
-            <article class="card kpi-card">
+            <article class="card kpi-card" id="kpiWaterCard">
               <div class="kpi-top">
-                <span class="kpi-label">Suhu Rata-rata</span>
-                <span class="kpi-icon temp" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" />
-                  </svg>
-                </span>
-              </div>
-              <div class="kpi-value-row">
-                <span class="kpi-value mono" id="kpiTemp">--</span>
-                <span class="kpi-unit">°C</span>
-              </div>
-              <div class="kpi-foot">
-                <span class="delta neutral" id="kpiTempDelta">—</span>
-                <canvas class="sparkline" id="sparkTemp" width="90" height="28" aria-hidden="true"></canvas>
-              </div>
-            </article>
-
-            <article class="card kpi-card">
-              <div class="kpi-top">
-                <span class="kpi-label">Kelembapan</span>
-                <span class="kpi-icon hum" aria-hidden="true">
+                <span class="kpi-label">Tinggi Air (<code>h</code>)</span>
+                <span class="kpi-icon water" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
                   </svg>
                 </span>
               </div>
               <div class="kpi-value-row">
-                <span class="kpi-value mono" id="kpiHumidity">--</span>
-                <span class="kpi-unit">%RH</span>
+                <span class="kpi-value mono" id="kpiHeight">--</span>
+                <span class="kpi-unit">cm</span>
+                <span class="badge badge-slate stale-chip hidden" id="kpiWaterStale">Data Lama</span>
               </div>
               <div class="kpi-foot">
-                <span class="delta neutral" id="kpiHumidityDelta">—</span>
-                <canvas class="sparkline" id="sparkHumidity" width="90" height="28" aria-hidden="true"></canvas>
+                <span class="delta neutral mono" id="kpiHeightPct">0% batas AWAS</span>
+                <canvas class="sparkline" id="sparkHeight" width="90" height="28" aria-hidden="true"></canvas>
+              </div>
+            </article>
+
+            <article class="card kpi-card status-kpi" id="kpiStatusCard">
+              <div class="kpi-top">
+                <span class="kpi-label">Status Alarm (<code>status</code>)</span>
+                <span class="kpi-icon alarm" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                  </svg>
+                </span>
+              </div>
+              <div class="kpi-value-row">
+                <span class="status-big mono" id="kpiStatusText">--</span>
+              </div>
+              <div class="kpi-foot wrap-foot">
+                <span class="muted-xs">Ambang: <strong class="mono" id="kpiStatusAmbang">-</strong></span>
+                <span class="muted-xs">AI: <strong class="mono" id="kpiStatusAi">-</strong></span>
               </div>
             </article>
 
             <article class="card kpi-card">
               <div class="kpi-top">
-                <span class="kpi-label">Daya Listrik</span>
-                <span class="kpi-icon power" aria-hidden="true">
+                <span class="kpi-label">Ramalan AI (<code>ramal</code>)</span>
+                <span class="kpi-icon ai" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
                   </svg>
                 </span>
               </div>
               <div class="kpi-value-row">
-                <span class="kpi-value mono" id="kpiPower">--</span>
-                <span class="kpi-unit">W</span>
+                <span class="kpi-value mono" id="kpiRamal">--</span>
+                <span class="kpi-unit" id="kpiRamalUnit">cm</span>
               </div>
               <div class="kpi-foot">
-                <span class="delta neutral" id="kpiPowerDelta">—</span>
-                <canvas class="sparkline" id="sparkPower" width="90" height="28" aria-hidden="true"></canvas>
+                <span class="delta neutral mono" id="kpiEta">ETA: -</span>
+                <canvas class="sparkline" id="sparkRamal" width="90" height="28" aria-hidden="true"></canvas>
               </div>
             </article>
 
             <article class="card kpi-card">
               <div class="kpi-top">
-                <span class="kpi-label">Status Perangkat</span>
-                <span class="kpi-icon nodes" aria-hidden="true">
+                <span class="kpi-label">Laju Kenaikan &amp; Hujan</span>
+                <span class="kpi-icon rate" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M5 12.55a11 11 0 0 1 14.08 0" />
-                    <path d="M1.42 9a16 16 0 0 1 21.16 0" />
-                    <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
-                    <circle cx="12" cy="20" r="1" />
+                    <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+                    <polyline points="17 6 23 6 23 12" />
                   </svg>
                 </span>
               </div>
               <div class="kpi-value-row">
-                <span class="kpi-value mono" id="kpiNodesOnline">-/-</span>
-                <span class="kpi-unit">online</span>
+                <span class="kpi-value mono" id="kpiLaju">--</span>
+                <span class="kpi-unit">cm/mnt</span>
               </div>
               <div class="kpi-foot">
-                <span class="delta warn" id="kpiNodesNote">—</span>
-                <span class="mono muted-xs" id="kpiThroughput">0 msg/mnt</span>
+                <span class="delta neutral" id="kpiHujan">Hujan: 0x/6d</span>
+                <span class="mono muted-xs" id="kpiServo">servo: auto</span>
               </div>
             </article>
           </div>
@@ -247,69 +271,90 @@
           <!-- Charts Row -->
           <div class="charts-grid">
             <article class="card chart-card">
-              <div class="card-header">
+              <div class="card-header wrap">
                 <div>
-                  <h2 class="card-title">Tren Sensor Real-Time</h2>
-                  <p class="card-desc" id="trendSubtitle">Suhu (°C) &amp; Kelembapan (%RH) dari node aktif</p>
+                  <h2 class="card-title">Grafik Tren SiagaBanjir</h2>
+                  <p class="card-desc" id="trendSubtitle">Tinggi air (<code>h</code>) &amp; ramalan AI (<code>ramal</code>) dengan garis ambang 4 / 8 / 12 cm</p>
                 </div>
                 <div class="card-controls">
                   <div class="segmented" role="group" aria-label="Pilih metrik grafik">
-                    <button class="seg-btn active" type="button" data-metric="env">Suhu &amp; RH</button>
-                    <button class="seg-btn" type="button" data-metric="power">Daya (W)</button>
-                    <button class="seg-btn" type="button" data-metric="co2">CO₂ (ppm)</button>
-                  </div>
-                  <div class="segmented" role="group" aria-label="Rentang waktu">
-                    <button class="seg-btn active" type="button" data-range="15m">15m</button>
-                    <button class="seg-btn" type="button" data-range="1j">1j</button>
-                    <button class="seg-btn" type="button" data-range="6j">6j</button>
-                    <button class="seg-btn" type="button" data-range="24j">24j</button>
+                    <button class="seg-btn active" type="button" data-metric="water">Tinggi Air &amp; AI</button>
+                    <button class="seg-btn" type="button" data-metric="laju">Laju (cm/mnt)</button>
+                    <button class="seg-btn" type="button" data-metric="hujan">Hujan (6 dtk)</button>
                   </div>
                 </div>
               </div>
               <div class="chart-legend" id="trendLegend"></div>
               <div class="chart-wrap">
-                <canvas id="trendChart" aria-label="Grafik tren data sensor"></canvas>
+                <canvas id="trendChart" aria-label="Grafik tren data sensor SiagaBanjir"></canvas>
                 <div class="chart-tooltip hidden" id="trendTooltip" role="tooltip"></div>
               </div>
             </article>
 
+            <!-- Water Level Gauge + Active Node Specs -->
             <article class="card side-chart-card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">Trafik Pesan MQTT</h2>
-                  <p class="card-desc">Jumlah paket diterima per interval</p>
+                  <h2 class="card-title">Indikator Ketinggian</h2>
+                  <p class="card-desc" id="gaugeNodeTitle">Node: -</p>
                 </div>
-                <span class="badge badge-teal mono" id="msgRateBadge">0/mnt</span>
+                <span class="badge badge-slate mono" id="gaugeOnlineBadge">-</span>
               </div>
-              <div class="chart-wrap bar-wrap">
-                <canvas id="throughputChart" aria-label="Grafik trafik pesan MQTT"></canvas>
+
+              <div class="water-gauge-box">
+                <div class="water-tank" aria-label="Visual ketinggian air maket">
+                  <div class="tank-fill aman" id="tankFill" style="height: 0%"></div>
+                  <div class="tank-ramal-line hidden" id="tankRamalLine" title="Ramalan puncak AI"></div>
+                  <div class="tank-mark mark-awas" style="bottom: 75%"><span>AWAS 12</span></div>
+                  <div class="tank-mark mark-siaga" style="bottom: 50%"><span>SIAGA 8</span></div>
+                  <div class="tank-mark mark-waspada" style="bottom: 25%"><span>WASPADA 4</span></div>
+                </div>
+                <div class="tank-summary">
+                  <div class="tank-stat">
+                    <span>Jarak sensor (<code>jarak</code>)</span>
+                    <strong class="mono" id="specJarak">-- cm</strong>
+                  </div>
+                  <div class="tank-stat">
+                    <span>Mode pintu air (<code>servo</code>)</span>
+                    <strong class="mono" id="specServo">--</strong>
+                  </div>
+                  <div class="tank-stat">
+                    <span>Sinyal WiFi (<code>rssi</code>)</span>
+                    <strong class="mono" id="specRssi">-- dBm</strong>
+                  </div>
+                  <div class="tank-stat">
+                    <span>Update terakhir</span>
+                    <strong class="mono" id="statLastUpdate">--:--:--</strong>
+                  </div>
+                </div>
               </div>
+
               <div class="mini-stat-list">
                 <div class="mini-stat">
-                  <span>Total sesi</span>
+                  <span>Batas AWAS</span>
+                  <strong class="mono">12.0 cm</strong>
+                </div>
+                <div class="mini-stat">
+                  <span>Tinggi pasang</span>
+                  <strong class="mono">20.18 cm</strong>
+                </div>
+                <div class="mini-stat">
+                  <span>Pesan sesi</span>
                   <strong class="mono" id="statTotalMsgs">0</strong>
-                </div>
-                <div class="mini-stat">
-                  <span>Update terakhir</span>
-                  <strong class="mono" id="statLastUpdate">--:--:--</strong>
-                </div>
-                <div class="mini-stat">
-                  <span>QoS Dominan</span>
-                  <strong class="mono">QoS 0 / 1</strong>
                 </div>
               </div>
             </article>
           </div>
 
-          <!-- Bottom Row: Active Sensor Nodes + Recent Messages -->
+          <!-- Bottom Row: Nodes + Recent MQTT Messages -->
           <div class="lower-grid">
             <article class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">Kondisi Node Sensor</h2>
-                  <p class="card-desc">Ringkasan pembacaan terbaru per lokasi</p>
+                  <h2 class="card-title">Status Node (<code>siagabanjir/+/...</code>)</h2>
+                  <p class="card-desc">Klik salah satu node untuk memantau detailnya di atas</p>
                 </div>
-                <button class="btn-link" type="button" data-jump-view="devices">Lihat semua →</button>
+                <button class="btn-link" type="button" data-jump-view="devices">Lihat tabel →</button>
               </div>
               <div class="node-cards-grid" id="overviewNodeGrid"></div>
             </article>
@@ -318,7 +363,7 @@
               <div class="card-header">
                 <div>
                   <h2 class="card-title">Pesan MQTT Terbaru</h2>
-                  <p class="card-desc">Cuplikan stream masuk terakhir</p>
+                  <p class="card-desc">Stream topik <code>data</code>, <code>status</code>, dan <code>online</code></p>
                 </div>
                 <button class="btn-link" type="button" data-jump-view="messages">Buka log →</button>
               </div>
@@ -327,13 +372,13 @@
           </div>
         </section>
 
-        <!-- VIEW 2: DEVICES -->
-        <section class="view" id="view-devices" aria-label="Daftar perangkat">
+        <!-- VIEW 2: NODES TABLE -->
+        <section class="view" id="view-devices" aria-label="Daftar node sensor">
           <div class="card">
             <div class="card-header wrap">
               <div>
-                <h2 class="card-title">Daftar Perangkat IoT</h2>
-                <p class="card-desc">Status koneksi, kekuatan sinyal (RSSI), baterai, dan pembacaan sensor</p>
+                <h2 class="card-title">Daftar Node SiagaBanjir</h2>
+                <p class="card-desc">Node otomatis muncul dari topik <code>siagabanjir/&lt;NODE_ID&gt;/{data,status,online}</code></p>
               </div>
               <div class="toolbar">
                 <label class="search-box">
@@ -341,12 +386,14 @@
                     <circle cx="11" cy="11" r="8" />
                     <line x1="21" y1="21" x2="16.65" y2="16.65" />
                   </svg>
-                  <input type="search" id="deviceSearch" placeholder="Cari node, lokasi, topik..." />
+                  <input type="search" id="deviceSearch" placeholder="Cari NODE_ID atau topik..." />
                 </label>
-                <div class="segmented" role="group" aria-label="Filter status perangkat">
+                <div class="segmented" role="group" aria-label="Filter status node">
                   <button class="seg-btn active" type="button" data-device-filter="all">Semua</button>
-                  <button class="seg-btn" type="button" data-device-filter="online">Online</button>
-                  <button class="seg-btn" type="button" data-device-filter="warning">Peringatan</button>
+                  <button class="seg-btn" type="button" data-device-filter="AMAN">AMAN</button>
+                  <button class="seg-btn" type="button" data-device-filter="WASPADA">WASPADA</button>
+                  <button class="seg-btn" type="button" data-device-filter="SIAGA">SIAGA</button>
+                  <button class="seg-btn" type="button" data-device-filter="AWAS">AWAS</button>
                   <button class="seg-btn" type="button" data-device-filter="offline">Offline</button>
                 </div>
               </div>
@@ -355,14 +402,15 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Perangkat</th>
-                    <th>Status</th>
-                    <th>Topik MQTT</th>
-                    <th>Suhu</th>
-                    <th>RH</th>
-                    <th>Daya / CO₂</th>
-                    <th>Sinyal</th>
-                    <th>Baterai</th>
+                    <th>Node ID</th>
+                    <th>Koneksi</th>
+                    <th>Status Alarm</th>
+                    <th>Tinggi Air</th>
+                    <th>Ramalan AI</th>
+                    <th>Laju / ETA</th>
+                    <th>Hujan</th>
+                    <th>Servo</th>
+                    <th>RSSI</th>
                     <th>Terakhir Dilihat</th>
                   </tr>
                 </thead>
@@ -379,7 +427,7 @@
               <div class="card-header wrap">
                 <div>
                   <h2 class="card-title">Log Pesan MQTT Masuk</h2>
-                  <p class="card-desc">Klik baris untuk melihat detail payload JSON (maks. 60 pesan terbaru)</p>
+                  <p class="card-desc">Klik baris untuk inspeksi payload JSON / teks (maks. 80 pesan terbaru)</p>
                 </div>
                 <div class="toolbar">
                   <label class="search-box">
@@ -389,6 +437,13 @@
                     </svg>
                     <input type="search" id="topicFilter" placeholder="Filter topik atau payload..." />
                   </label>
+                  <select class="select-input" id="channelFilter" aria-label="Filter jenis topik">
+                    <option value="all">Semua Topik</option>
+                    <option value="data">data</option>
+                    <option value="status">status</option>
+                    <option value="online">online</option>
+                    <option value="custom">lainnya</option>
+                  </select>
                   <select class="select-input" id="qosFilter" aria-label="Filter QoS">
                     <option value="all">Semua QoS</option>
                     <option value="0">QoS 0</option>
@@ -404,7 +459,7 @@
                     <tr>
                       <th>Waktu</th>
                       <th>Topik</th>
-                      <th>QoS</th>
+                      <th>QoS / Retain</th>
                       <th>Payload (Ringkas)</th>
                       <th>Ukuran</th>
                     </tr>
@@ -418,7 +473,7 @@
               <div class="card-header">
                 <div>
                   <h2 class="card-title">Inspector Payload</h2>
-                  <p class="card-desc">Pratinjau isi JSON pesan terpilih</p>
+                  <p class="card-desc">Detail JSON atau teks pesan terpilih</p>
                 </div>
                 <button class="btn btn-secondary btn-sm" id="copyPayloadBtn" type="button" disabled>Salin</button>
               </div>
@@ -436,108 +491,158 @@
                   <code class="mono" id="inspQos">-</code>
                 </div>
               </div>
-              <pre class="code-panel mono" id="payloadViewer">Pilih salah satu pesan pada tabel untuk melihat detail JSON payload.</pre>
+              <pre class="code-panel mono" id="payloadViewer">Pilih salah satu pesan pada tabel untuk melihat detail payload.</pre>
             </aside>
           </div>
         </section>
 
-        <!-- VIEW 4: BROKER & TOPICS SETTINGS (UI PREVIEW) -->
-        <section class="view" id="view-broker" aria-label="Pengaturan broker MQTT">
+        <!-- VIEW 4: EMQX BROKER & SUBSCRIBE SETUP -->
+        <section class="view" id="view-broker" aria-label="Konfigurasi Broker EMQX dan Subscribe">
           <div class="settings-grid">
             <article class="card">
-              <div class="card-header">
+              <div class="card-header wrap">
                 <div>
-                  <h2 class="card-title">Konfigurasi Broker (WSS)</h2>
-                  <p class="card-desc">Tampilan formulir untuk koneksi WebSocket saat integrasi tahap berikutnya</p>
+                  <h2 class="card-title">Koneksi Broker EMQX (WSS)</h2>
+                  <p class="card-desc">Sesuai panduan <code>EMQX.md</code> — koneksi WebSocket TLS langsung dari browser</p>
                 </div>
-                <span class="badge badge-amber">Preview UI</span>
+                <span class="badge badge-teal" id="brokerStatusBadge">Simulasi</span>
+              </div>
+
+              <div class="preset-row">
+                <span class="field-hint">Preset cepat:</span>
+                <button class="btn btn-secondary btn-sm" type="button" id="presetEmqxPublic">
+                  EMQX Publik (Uji Coba)
+                </button>
+                <button class="btn btn-secondary btn-sm" type="button" id="presetEmqxCloud">
+                  Template EMQX Cloud Serverless
+                </button>
               </div>
 
               <form id="brokerForm" class="form-grid" novalidate>
                 <div class="form-field span-2">
                   <label for="brokerUrl">Broker WebSocket URL</label>
-                  <input id="brokerUrl" type="text" class="text-input mono" value="wss://broker.hivemq.com:8884/mqtt" />
-                  <span class="field-hint">Browser hanya mendukung koneksi MQTT over WebSocket (<code>ws://</code> atau <code>wss://</code>).</span>
+                  <input id="brokerUrl" type="text" class="text-input mono" value="wss://broker.emqx.io:8084/mqtt" placeholder="wss://xxxx.ala.asia-southeast1.emqxsl.com:8084/mqtt" required />
+                  <span class="field-hint">Browser wajib memakai WebSocket TLS: <code>wss://ALAMAT:8084/mqtt</code> (bukan <code>mqtts://...:8883</code>).</span>
                 </div>
 
                 <div class="form-field">
-                  <label for="clientId">Client ID</label>
-                  <input id="clientId" type="text" class="text-input mono" value="web-iot-hmn-monitor-01" />
+                  <label for="nodeIdInput">Filter <code>NODE_ID</code> Subscribe</label>
+                  <input id="nodeIdInput" type="text" class="text-input mono" value="+" placeholder="node1 atau + (semua)" />
+                  <span class="field-hint">Isi <code>+</code> untuk memantau semua node, atau isi spesifik (mis. <code>node1</code>).</span>
                 </div>
 
                 <div class="form-field">
                   <label for="keepAlive">Keep Alive (detik)</label>
-                  <input id="keepAlive" type="number" class="text-input mono" value="60" min="10" max="600" />
+                  <input id="keepAlive" type="number" class="text-input mono" value="30" min="10" max="600" />
+                </div>
+
+                <div class="form-field span-2">
+                  <label for="clientId">Client ID (otomatis unik tiap tab browser)</label>
+                  <div class="inline-input-row">
+                    <input id="clientId" type="text" class="text-input mono" value="" required />
+                    <button class="btn btn-secondary btn-sm" type="button" id="regenClientIdBtn">Acak Ulang</button>
+                  </div>
                 </div>
 
                 <div class="form-field">
-                  <label for="brokerUser">Username (Opsional)</label>
-                  <input id="brokerUser" type="text" class="text-input" placeholder="Kosongkan jika publik" />
+                  <label for="brokerUser">Username Akun Dasbor</label>
+                  <input id="brokerUser" type="text" class="text-input" placeholder="Kosongkan untuk EMQX publik" autocomplete="username" />
                 </div>
 
                 <div class="form-field">
-                  <label for="brokerPass">Password (Opsional)</label>
-                  <input id="brokerPass" type="password" class="text-input" placeholder="••••••••" />
+                  <label for="brokerPass">Password Akun Dasbor</label>
+                  <input id="brokerPass" type="password" class="text-input" placeholder="••••••••" autocomplete="current-password" />
+                </div>
+
+                <div class="security-note span-2">
+                  <strong>Catatan Keamanan (dari <code>EMQX.md</code>):</strong>
+                  Kredensial hanya disimpan di memori tab ini (tidak di-hardcode di repo). Pastikan akun dasbor di EMQX <strong>Authorization</strong> hanya memiliki izin <strong>Subscribe (read-only)</strong> pada <code>siagabanjir/+/data</code>, <code>status</code>, dan <code>online</code> — <strong>jangan</strong> beri izin publish ke <code>cmd</code>.
                 </div>
 
                 <div class="form-actions span-2">
-                  <button class="btn btn-primary" type="submit">Simpan Pratinjau</button>
-                  <span class="field-hint">Tidak menyimpan kredensial ke server — hanya pratinjau tampilan.</span>
+                  <button class="btn btn-primary" type="submit" id="connectBtn">Hubungkan ke EMQX</button>
+                  <button class="btn btn-secondary hidden" type="button" id="disconnectBtn">Putuskan</button>
+                  <button class="btn btn-secondary" type="button" id="useSimBtn">Gunakan Mode Simulasi</button>
                 </div>
+
+                <div class="conn-log span-2 hidden" id="brokerErrorBox" role="alert"></div>
               </form>
             </article>
 
             <article class="card">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">Daftar Topik Subscribe</h2>
-                  <p class="card-desc">Mode hanya monitoring (subscribe read-only, tanpa publish)</p>
+                  <h2 class="card-title">Setup Topik Subscribe SiagaBanjir</h2>
+                  <p class="card-desc">Otomatis mengikuti <code>NODE_ID</code> dan aturan QoS/Retain dari <code>EMQX.md</code></p>
                 </div>
               </div>
 
-              <form id="addTopicForm" class="topic-add-row">
-                <input id="newTopicInput" type="text" class="text-input mono" placeholder="contoh: hmn/iot/ruang-tamu/#" required />
-                <select id="newTopicQos" class="select-input" aria-label="QoS topik baru">
-                  <option value="0">QoS 0</option>
-                  <option value="1" selected>QoS 1</option>
-                  <option value="2">QoS 2</option>
-                </select>
-                <button class="btn btn-primary" type="submit">Tambah</button>
-              </form>
+              <div class="sub-table-wrap">
+                <table class="data-table compact-table">
+                  <thead>
+                    <tr>
+                      <th>Topik</th>
+                      <th>QoS</th>
+                      <th>Retain</th>
+                      <th>Fungsi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="coreTopicsBody"></tbody>
+                </table>
+              </div>
 
-              <ul class="topic-list" id="topicList"></ul>
+              <div class="cmd-notice">
+                <span class="badge badge-slate mono">Dilewati</span>
+                <div>
+                  <code class="mono">siagabanjir/<span id="cmdNodeLabel">+</span>/cmd</code>
+                  <p>Tidak di-subscribe / tidak di-publish oleh dashboard monitoring ini (mode read-only demi keamanan).</p>
+                </div>
+              </div>
+
+              <div class="extra-topics-block">
+                <h3 class="mini-heading">Topik Tambahan (Opsional)</h3>
+                <form id="addTopicForm" class="topic-add-row">
+                  <input id="newTopicInput" type="text" class="text-input mono" placeholder="contoh: siagabanjir/+/debug" required />
+                  <select id="newTopicQos" class="select-input" aria-label="QoS topik tambahan">
+                    <option value="0" selected>QoS 0</option>
+                    <option value="1">QoS 1</option>
+                    <option value="2">QoS 2</option>
+                  </select>
+                  <button class="btn btn-secondary" type="submit">Tambah</button>
+                </form>
+                <ul class="topic-list" id="extraTopicList"></ul>
+              </div>
             </article>
           </div>
 
           <article class="card deploy-note-card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Kesiapan Deploy &amp; Integrasi</h2>
-                <p class="card-desc">Struktur statis ringan siap Vercel</p>
+                <h2 class="card-title">Acuan Ambang Status &amp; Kalibrasi (<code>firmware/main/perangkat.h</code>)</h2>
+                <p class="card-desc">Batas tinggi air pada maket (<code>H_PASANG = 20.18 cm</code>, <code>H_BAHAYA = 12.00 cm</code>)</p>
               </div>
               <span class="badge badge-teal">Vercel Ready</span>
             </div>
-            <div class="deploy-steps">
-              <div class="deploy-step">
-                <span class="step-num mono">01</span>
-                <div>
-                  <strong>Tanpa Build Step</strong>
-                  <p>Menggunakan HTML, CSS, dan JavaScript murni sehingga Vercel langsung menyajikan <code>index.html</code> tanpa butuh konfigurasi rumit.</p>
-                </div>
+            <div class="threshold-grid">
+              <div class="threshold-item aman">
+                <span class="badge badge-aman">AMAN</span>
+                <strong class="mono">&lt; 4.0 cm</strong>
+                <span>0% – 32% batas AWAS</span>
               </div>
-              <div class="deploy-step">
-                <span class="step-num mono">02</span>
-                <div>
-                  <strong>Arsitektur Siap MQTT.js</strong>
-                  <p>Lapisan data simulasi di <code>app.js</code> dipisahkan rapi agar mudah diganti dengan callback <code>client.on('message', ...)</code>.</p>
-                </div>
+              <div class="threshold-item waspada">
+                <span class="badge badge-waspada">WASPADA</span>
+                <strong class="mono">4.0 – 7.9 cm</strong>
+                <span>33% – 66% batas AWAS</span>
               </div>
-              <div class="deploy-step">
-                <span class="step-num mono">03</span>
-                <div>
-                  <strong>Format Payload Standar</strong>
-                  <p>Mendukung payload JSON terstruktur berisi suhu, kelembapan, tekanan, daya, CO₂, RSSI, dan baterai.</p>
-                </div>
+              <div class="threshold-item siaga">
+                <span class="badge badge-siaga">SIAGA</span>
+                <strong class="mono">8.0 – 11.9 cm</strong>
+                <span>67% – 99% batas AWAS</span>
+              </div>
+              <div class="threshold-item awas">
+                <span class="badge badge-awas">AWAS</span>
+                <strong class="mono">&ge; 12.0 cm</strong>
+                <span>&ge; 100% batas AWAS</span>
               </div>
             </div>
           </article>
