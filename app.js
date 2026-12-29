@@ -70,12 +70,14 @@
   const state = {
     connState: "connecting", // connecting | live | disconnected | error
     connError: "",
+    configSource: "loading", // loading | vercel-env | manual | local-fallback
     streaming: true,
     metric: "water", // water | laju | hujan
     channelFilter: "all",
     brokerUrl: savedCfg.brokerUrl,
     nodeIdPattern: savedCfg.nodeIdPattern,
     keepAlive: savedCfg.keepAlive,
+    auth: { username: "", password: "" },
     clientId: generateClientId(),
     nodes: {},
     activeNodeId: "",
@@ -303,8 +305,20 @@
     const nodePattern = (opts.nodePattern ?? $("#nodeIdInput").value).trim() || "+";
     const clientId = (opts.clientId ?? $("#clientId").value).trim() || generateClientId();
     const keepalive = clamp(Number(opts.keepAlive ?? $("#keepAlive").value) || DEFAULT_KEEP_ALIVE, 10, 600);
-    const username = opts.username ?? $("#brokerUser").value.trim();
-    const password = opts.password ?? $("#brokerPass").value;
+    const username = (opts.username ?? $("#brokerUser").value).trim();
+    const typedPass = $("#brokerPass").value;
+    const reuseMemPass =
+      opts.password === undefined &&
+      !typedPass &&
+      url === state.brokerUrl &&
+      username === state.auth.username;
+    const password =
+      opts.password !== undefined
+        ? opts.password
+        : reuseMemPass
+        ? state.auth.password
+        : typedPass;
+    const persist = opts.persist !== false;
 
     if (typeof window.mqtt === "undefined") {
       setConnUI(
@@ -330,8 +344,11 @@
     state.nodeIdPattern = nodePattern;
     state.keepAlive = keepalive;
     state.clientId = clientId;
+    state.auth = { username, password };
     $("#clientId").value = clientId;
-    saveConfig(url, nodePattern, keepalive);
+    if (persist) {
+      saveConfig(url, nodePattern, keepalive);
+    }
 
     if (patternChanged) {
       state.nodes = {};
@@ -1181,11 +1198,17 @@
 
     $("#brokerForm").addEventListener("submit", (e) => {
       e.preventDefault();
-      connectEmqx();
+      state.configSource = "manual";
+      $("#configSourceLabel").textContent = "Manual (browser ini)";
+      connectEmqx({ persist: true });
       if (state.connState !== "error") {
         closeSettingsModal();
         showToast("Menghubungkan ke EMQX...");
       }
+    });
+
+    $("#reloadBackendCfgBtn").addEventListener("click", () => {
+      loadBackendConfig({ autoConnect: true, notify: true });
     });
 
     $("#disconnectBtn").addEventListener("click", () => {
@@ -1199,6 +1222,83 @@
     });
   }
 
+  async function loadBackendConfig({ autoConnect = true, notify = false } = {}) {
+    const srcLabel = $("#configSourceLabel");
+    srcLabel.textContent = "Memuat /api/mqtt-config...";
+
+    try {
+      const res = await fetch("/api/mqtt-config", {
+        method: "GET",
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        throw new Error("NO_BACKEND_API");
+      }
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        state.configSource = "vercel-env";
+        srcLabel.textContent = "Vercel Env (perlu perbaikan)";
+        setConnUI("error", data.error || `Gagal membaca /api/mqtt-config (HTTP ${res.status}).`);
+        return;
+      }
+
+      if (data.configured && data.brokerUrl) {
+        state.configSource = "vercel-env";
+        srcLabel.textContent = "Vercel Env (/api/mqtt-config)";
+
+        $("#brokerUrl").value = data.brokerUrl;
+        $("#nodeIdInput").value = data.nodeIdPattern || "+";
+        $("#keepAlive").value = String(data.keepAlive || DEFAULT_KEEP_ALIVE);
+        $("#brokerUser").value = data.username || "";
+        $("#brokerPass").value = "";
+        $("#brokerPass").placeholder = data.password
+          ? "Diisi dari Vercel Env (isi untuk ganti)"
+          : "••••••••";
+
+        renderTopicsPreview();
+        if (autoConnect) {
+          connectEmqx({
+            url: data.brokerUrl,
+            nodePattern: data.nodeIdPattern || "+",
+            keepAlive: data.keepAlive || DEFAULT_KEEP_ALIVE,
+            username: data.username || "",
+            password: data.password || "",
+            persist: false,
+          });
+        }
+        if (notify) showToast("Konfigurasi dimuat dari Vercel Env.");
+        return;
+      }
+
+      // Backend API aktif, namun EMQX_WSS_URL belum diisi di Vercel Env Vars
+      state.configSource = "vercel-env";
+      srcLabel.textContent = "Vercel Env belum diisi";
+      if (data.nodeIdPattern) $("#nodeIdInput").value = data.nodeIdPattern;
+      if (data.keepAlive) $("#keepAlive").value = String(data.keepAlive);
+      renderTopicsPreview();
+      setConnUI(
+        "error",
+        data.message ||
+          "EMQX_WSS_URL belum diisi di Vercel Environment Variables. Isi di Vercel atau klik Atur Broker untuk koneksi manual."
+      );
+      if (notify) showToast("EMQX_WSS_URL belum diisi di Vercel.");
+    } catch {
+      // Berjalan statis di lokal tanpa runtime API Vercel (mis. python http.server / file://)
+      state.configSource = "local-fallback";
+      srcLabel.textContent = "Lokal (tanpa backend API)";
+      $("#brokerPass").placeholder = "••••••••";
+      if (autoConnect) {
+        connectEmqx({ persist: false });
+      }
+      if (notify) showToast("Endpoint /api/mqtt-config tidak aktif di mode statis lokal.");
+    }
+  }
+
   function init() {
     initTheme();
     $("#brokerUrl").value = state.brokerUrl;
@@ -1210,8 +1310,8 @@
     renderTopicsPreview();
     renderAll(false);
 
-    // Langsung terhubung & subscribe EMQX saat halaman siap
-    connectEmqx();
+    // Muat konfigurasi EMQX dari backend Vercel (/api/mqtt-config), lalu otomatis subscribe
+    loadBackendConfig({ autoConnect: true, notify: false });
 
     setInterval(() => {
       if (Object.keys(state.nodes).length) {
