@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SiagaBanjir — Monitoring EMQX</title>
+  <title>SiagaBanjir v0.5 — Monitoring EMQX</title>
   <meta name="description" content="Dashboard monitoring real-time SiagaBanjir via broker MQTT EMQX (read-only)." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -26,7 +26,7 @@
           </div>
           <div class="brand-text">
             <h1 class="brand-title">SiagaBanjir</h1>
-            <p class="brand-sub mono" id="headerBrokerLabel">EMQX • siagabanjir/+/...</p>
+            <p class="brand-sub mono">Versi 0.5</p>
           </div>
         </div>
 
@@ -37,7 +37,7 @@
             </select>
           </label>
 
-          <button class="conn-pill connecting" id="connPill" type="button" title="Status koneksi EMQX — klik untuk pengaturan">
+          <button class="conn-pill connecting" id="connPill" type="button" title="Status koneksi EMQX — klik untuk informasi broker">
             <span class="status-dot connecting pulse" id="connDot"></span>
             <span id="connLabel">Menghubungkan...</span>
           </button>
@@ -70,7 +70,7 @@
             </svg>
           </button>
 
-          <button class="icon-btn" id="openSettingsBtn" type="button" aria-label="Pengaturan Broker EMQX &amp; Topik" title="Pengaturan Broker &amp; Topik">
+          <button class="icon-btn" id="openSettingsBtn" type="button" aria-label="Informasi Broker EMQX &amp; Topik" title="Informasi Broker &amp; Topik">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09c-.74-.02-1.25.4-1.51 1z" />
@@ -90,7 +90,7 @@
           <line x1="12" y1="16" x2="12.01" y2="16" />
         </svg>
         <p id="connErrorBannerText"></p>
-        <button class="btn btn-secondary btn-sm" id="bannerRetryBtn" type="button">Atur Broker</button>
+        <button class="btn btn-secondary btn-sm" id="bannerRetryBtn" type="button">Hubungkan Ulang</button>
       </div>
 
       <!-- Stale Data Banner (shown only when selected node online === 'offline') -->
@@ -273,15 +273,15 @@
     </main>
   </div>
 
-  <!-- Broker EMQX & Subscribe Settings Modal -->
+  <!-- Broker EMQX & Subscribe Info Modal (Read-Only / Automatic) -->
   <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <h2 class="card-title" id="settingsModalTitle">Pengaturan Broker EMQX &amp; Topik</h2>
-          <p class="card-desc">Koneksi WebSocket TLS (read-only) — otomatis subscribe saat halaman dibuka</p>
+          <h2 class="card-title" id="settingsModalTitle">Informasi Broker EMQX &amp; Topik</h2>
+          <p class="card-desc">Identitas MQTT terhubung otomatis dari konfigurasi server (read-only)</p>
         </div>
-        <button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="Tutup pengaturan">
+        <button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="Tutup informasi broker">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
@@ -290,62 +290,46 @@
 
       <div class="modal-body">
         <div class="config-source-bar">
-          <span class="field-hint">Sumber: <strong id="configSourceLabel">Memuat /api/mqtt-config...</strong></span>
-          <button class="btn btn-secondary btn-sm" type="button" id="reloadBackendCfgBtn">Muat Env Vercel</button>
+          <div class="source-meta">
+            <span class="badge badge-waspada" id="modalConnBadge">Menghubungkan...</span>
+            <span class="field-hint">Sumber: <strong id="configSourceLabel">Vercel Env (/api/mqtt-config)</strong></span>
+          </div>
+          <button class="btn btn-secondary btn-sm" type="button" id="reconnectBtn">Hubungkan Ulang</button>
         </div>
 
-        <div class="preset-row">
-          <span class="field-hint">Preset:</span>
-          <button class="btn btn-secondary btn-sm" type="button" id="presetEmqxPublic">EMQX Publik</button>
-          <button class="btn btn-secondary btn-sm" type="button" id="presetEmqxCloud">EMQX Cloud Serverless</button>
+        <div class="conn-log hidden" id="brokerErrorBox" role="alert"></div>
+
+        <div class="info-grid" aria-label="Detail identitas MQTT aktif">
+          <div class="info-item span-2">
+            <span class="info-label">Broker Host (WSS)</span>
+            <code class="info-value mono" id="infoBrokerHost">-</code>
+          </div>
+
+          <div class="info-item span-2">
+            <span class="info-label">Client ID (Otomatis per tab)</span>
+            <code class="info-value mono" id="infoClientId">-</code>
+          </div>
+
+          <div class="info-item">
+            <span class="info-label">Filter <code>NODE_ID</code></span>
+            <code class="info-value mono" id="infoNodeId">+</code>
+          </div>
+
+          <div class="info-item">
+            <span class="info-label">Keep Alive</span>
+            <code class="info-value mono" id="infoKeepAlive">30 dtk</code>
+          </div>
+
+          <div class="info-item">
+            <span class="info-label">Autentikasi</span>
+            <span class="info-value" id="infoAuthStatus">-</span>
+          </div>
+
+          <div class="info-item">
+            <span class="info-label">Versi Dashboard</span>
+            <code class="info-value mono">Versi 0.5</code>
+          </div>
         </div>
-
-        <form id="brokerForm" class="form-grid" novalidate>
-          <div class="form-field span-2">
-            <label for="brokerUrl">Broker WebSocket URL</label>
-            <input id="brokerUrl" type="text" class="text-input mono" placeholder="wss://ALAMAT.ala.asia-southeast1.emqxsl.com:8084/mqtt" required />
-            <span class="field-hint">Gunakan <code>wss://ALAMAT:8084/mqtt</code> (bukan <code>mqtts://...:8883</code>).</span>
-          </div>
-
-          <div class="form-field">
-            <label for="nodeIdInput">Filter <code>NODE_ID</code></label>
-            <input id="nodeIdInput" type="text" class="text-input mono" value="+" placeholder="+ atau node1" />
-          </div>
-
-          <div class="form-field">
-            <label for="keepAlive">Keep Alive (detik)</label>
-            <input id="keepAlive" type="number" class="text-input mono" value="30" min="10" max="600" />
-          </div>
-
-          <div class="form-field span-2">
-            <label for="clientId">Client ID (unik tiap tab)</label>
-            <div class="inline-input-row">
-              <input id="clientId" type="text" class="text-input mono" required />
-              <button class="btn btn-secondary btn-sm" type="button" id="regenClientIdBtn">Acak</button>
-            </div>
-          </div>
-
-          <div class="form-field">
-            <label for="brokerUser">Username Akun Dasbor</label>
-            <input id="brokerUser" type="text" class="text-input" placeholder="Kosong jika EMQX publik" autocomplete="username" />
-          </div>
-
-          <div class="form-field">
-            <label for="brokerPass">Password Akun Dasbor</label>
-            <input id="brokerPass" type="password" class="text-input" placeholder="••••••••" autocomplete="current-password" />
-          </div>
-
-          <div class="security-note span-2">
-            Username/password hanya disimpan di memori tab ini (tidak di-hardcode di repo). Beri akun dasbor hak <strong>Subscribe saja</strong> di EMQX Authorization — tanpa akses publish ke <code>cmd</code>.
-          </div>
-
-          <div class="conn-log span-2 hidden" id="brokerErrorBox" role="alert"></div>
-
-          <div class="form-actions span-2">
-            <button class="btn btn-primary" type="submit" id="connectBtn">Hubungkan &amp; Subscribe</button>
-            <button class="btn btn-secondary" type="button" id="disconnectBtn">Putuskan</button>
-          </div>
-        </form>
 
         <div class="modal-section">
           <h3 class="mini-heading">Topik Subscribe Aktif (Read-Only)</h3>
@@ -362,7 +346,7 @@
             </table>
           </div>
           <p class="field-hint mt-8">
-            Topik <code id="cmdTopicPreview">siagabanjir/+/cmd</code> tidak di-subscribe / tidak di-publish.
+            Topik <code id="cmdTopicPreview">siagabanjir/+/cmd</code> tidak di-subscribe / tidak di-publish. Perubahan broker &amp; kredensial dilakukan melalui Environment Variables Vercel.
           </p>
         </div>
       </div>

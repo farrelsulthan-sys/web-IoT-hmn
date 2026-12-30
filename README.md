@@ -1,4 +1,4 @@
-# SiagaBanjir — Dashboard Monitoring EMQX (`web-IoT-hmn`)
+# SiagaBanjir v0.5 — Dashboard Monitoring EMQX (`web-IoT-hmn`)
 
 Dashboard monitoring **satu halaman (read-only)** untuk sistem peringatan dini banjir **SiagaBanjir** yang tersambung langsung ke **EMQX Cloud Serverless** melalui arsitektur **Vercel Serverless API + EMQX WebSocket TLS (`wss://`)**.
 
@@ -10,7 +10,7 @@ Dashboard monitoring **satu halaman (read-only)** untuk sistem peringatan dini b
 - **Frontend (`index.html`, `styles.css`, `app.js`)**:
   - Otomatis memuat `/api/mqtt-config` saat halaman dibuka, langsung terhubung ke `wss://...:8084/mqtt` dengan **Client ID unik per tab**, dan subscribe read-only ke topik SiagaBanjir.
   - Menampilkan 4 KPI utama, grafik tren interaktif (garis ambang 4 / 8 / 12 cm), indikator tangki air, daftar node sensor (dengan penanda **Offline — Data Lama**), dan log pesan MQTT ringkas + inspector payload inline.
-  - Ikon **Pengaturan (⚙)** di kanan atas untuk override manual atau memuat ulang Env Vercel.
+  - Ikon **Informasi Broker (⚙)** di kanan atas menampilkan detail identitas MQTT aktif (host, Client ID otomatis, filter `NODE_ID`, status autentikasi, dan daftar topik subscribe) dalam mode read-only tanpa perlu input manual.
 
 ## Topik Subscribe Aktif (sesuai `EMQX.md`)
 
@@ -56,5 +56,4 @@ Buka **Vercel Dashboard → Project → Settings → Environment Variables**, la
 
 ## Menjalankan di Lokal
 
-- **Dengan Vercel CLI** (jika Node.js terpasang): salin `.env.example` menjadi `.env.local`, isi variabelnya, lalu jalankan `vercel dev`.
-- **Statis tanpa Node.js** (Python): jalankan `python -m http.server 8000` lalu klik ikon **⚙** di kanan atas untuk memasukkan URL & akun EMQX secara manual (tersimpan hanya di memori tab).
+- Salin `.env.example` menjadi `.env.local`, isi variabel EMQX-mu, lalu jalankan `vercel dev` agar endpoint `/api/mqtt-config` aktif di lokal.

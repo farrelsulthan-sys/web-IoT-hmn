@@ -1045,77 +1045,69 @@ pre,
   gap: 16px;
 }
 
-.preset-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .config-source-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
   border: 1px solid var(--border);
+}
+
+.source-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .config-source-bar strong {
   color: var(--text);
 }
 
-.form-grid {
+.info-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
-.form-field {
+.info-item {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  min-width: 0;
 }
 
-.form-field.span-2,
-.security-note.span-2,
-.conn-log.span-2,
-.form-actions.span-2 {
+.info-item.span-2 {
   grid-column: span 2;
 }
 
-.form-field label {
-  font-size: 12px;
+.info-label {
+  font-size: 11px;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
-.inline-input-row {
-  display: flex;
-  gap: 8px;
-}
-
-.inline-input-row .text-input {
-  flex: 1;
-  min-width: 0;
+.info-value {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .field-hint {
   font-size: 11.5px;
   color: var(--text-muted);
   margin: 0;
-}
-
-.security-note {
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--waspada-soft);
-  border: 1px solid rgba(217, 119, 6, 0.25);
-  font-size: 12px;
-  line-height: 1.45;
 }
 
 .conn-log {
@@ -1126,12 +1118,6 @@ pre,
   color: var(--awas);
   font-size: 12px;
   font-weight: 500;
-}
-
-.form-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .modal-section {
@@ -1233,7 +1219,6 @@ pre,
     padding: 14px 14px 28px;
   }
 
-  .brand-sub,
   .conn-pill span:last-child,
   #streamBtnLabel {
     display: none;
@@ -1250,14 +1235,11 @@ pre,
 
 @media (max-width: 520px) {
   .kpi-grid,
-  .form-grid {
+  .info-grid {
     grid-template-columns: 1fr;
   }
 
-  .form-field.span-2,
-  .security-note.span-2,
-  .conn-log.span-2,
-  .form-actions.span-2 {
+  .info-item.span-2 {
     grid-column: span 1;
   }
 
