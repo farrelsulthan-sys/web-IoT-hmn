@@ -1045,69 +1045,77 @@ pre,
   gap: 16px;
 }
 
+.preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .config-source-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-}
-
-.source-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
 }
 
 .config-source-bar strong {
   color: var(--text);
 }
 
-.info-grid {
+.form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
-.info-item {
+.form-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
-  min-width: 0;
+  gap: 5px;
 }
 
-.info-item.span-2 {
+.form-field.span-2,
+.security-note.span-2,
+.conn-log.span-2,
+.form-actions.span-2 {
   grid-column: span 2;
 }
 
-.info-label {
-  font-size: 11px;
+.form-field label {
+  font-size: 12px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
-.info-value {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.inline-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.inline-input-row .text-input {
+  flex: 1;
+  min-width: 0;
 }
 
 .field-hint {
   font-size: 11.5px;
   color: var(--text-muted);
   margin: 0;
+}
+
+.security-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--waspada-soft);
+  border: 1px solid rgba(217, 119, 6, 0.25);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .conn-log {
@@ -1118,6 +1126,12 @@ pre,
   color: var(--awas);
   font-size: 12px;
   font-weight: 500;
+}
+
+.form-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .modal-section {
@@ -1235,11 +1249,14 @@ pre,
 
 @media (max-width: 520px) {
   .kpi-grid,
-  .info-grid {
+  .form-grid {
     grid-template-columns: 1fr;
   }
 
-  .info-item.span-2 {
+  .form-field.span-2,
+  .security-note.span-2,
+  .conn-log.span-2,
+  .form-actions.span-2 {
     grid-column: span 1;
   }
 

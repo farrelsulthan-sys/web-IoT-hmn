@@ -1,361 +1,1257 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SiagaBanjir v0.5 — Monitoring EMQX</title>
-  <meta name="description" content="Dashboard monitoring real-time SiagaBanjir via broker MQTT EMQX (read-only)." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
-  <script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiagaBanjir v0.5 — Dashboard MQTT</title>
+<meta name="description" content="Dashboard monitoring real-time SiagaBanjir via broker MQTT EMQX (read-only).">
+<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js" defer></script>
+<style>
+:root{color-scheme:light;--bg:#f4f5f3;--kartu:#fff;--garis:#dcdfda;--teks:#191919;--teks2:#5f645e;--air:#0b5fc4;--ai:#6a1fd0;--nyata:#191919;--raw:#6b6f6a;
+--aman2:#c4ebc6;--waspada2:#ffef94;--siaga2:#ffbf8a;--awas2:#f7a3a3;
+--aman:#0aac23;--waspada:#fbb315;--siaga:#f18a59;--awas:#dc3c3d;--tombol:#1c2b3a;--tombolt:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#111312;--kartu:#191919;--garis:#343734;--teks:#efefef;--teks2:#a3a8a2;--air:#6db3ff;--ai:#d3b2ff;--nyata:#fff;--raw:#b9beb8;--aman2:#0f4a1c;--waspada2:#5e4e00;--siaga2:#7a3a0c;--awas2:#7a1b1e;--tombol:#e6ebf0;--tombolt:#14202c}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#111312;--kartu:#191919;--garis:#343734;--teks:#efefef;--teks2:#a3a8a2;--air:#6db3ff;--ai:#d3b2ff;--nyata:#fff;--raw:#b9beb8;--aman2:#0f4a1c;--waspada2:#5e4e00;--siaga2:#7a3a0c;--awas2:#7a1b1e;--tombol:#e6ebf0;--tombolt:#14202c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--teks);font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:16px;display:grid;gap:14px}
+header{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center}
+.judul{display:flex;align-items:baseline;gap:8px;margin-right:auto}
+h1{font-size:22px;margin:0}
+.versi{font:600 12px/1 Consolas,monospace;color:var(--teks2);padding:3px 7px;border:1px solid var(--garis);border-radius:999px;background:var(--kartu)}
+h2{font-size:15px;margin:0 0 8px;font-weight:600}
+button,select{font:inherit;font-weight:600;border:1px solid var(--garis);background:var(--kartu);color:var(--teks);border-radius:8px;padding:8px 12px;cursor:pointer;min-height:42px}
+button.utama,button[aria-pressed=true]{background:var(--tombol);color:var(--tombolt);border-color:var(--tombol)}
+button:disabled,select:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--air);outline-offset:2px}
+.kartu{background:var(--kartu);border:1px solid var(--garis);border-radius:10px;padding:16px;min-width:0}
+.pesan{font-size:clamp(20px,3.2vw,28px);font-weight:600;line-height:1.25;text-wrap:balance}
+body.pantau .pesan{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.pantau #sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{color:var(--teks2);margin-top:4px;font-size:14px}
+.status-pil{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--garis);background:var(--kartu);cursor:pointer}
+.titik{width:9px;height:9px;border-radius:50%;background:var(--waspada);flex:none}
+.status-pil.hidup .titik{background:var(--aman)}
+.status-pil.galat .titik,.status-pil.putus .titik{background:var(--awas)}
+.status-pil.jeda .titik{background:var(--waspada)}
+.dua{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.tiga{grid-template-columns:1fr 1fr 1fr}
+.status{display:flex;align-items:center;gap:12px;font-size:28px;font-weight:700}
+.ikon{width:42px;height:42px;flex:none}
+.angka{color:var(--teks2);margin-top:6px}
+svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{font-family:inherit;fill:var(--teks2);font-size:13px}
+.legenda{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--teks2);font-size:14px;margin-bottom:6px}
+.legenda i{display:inline-block;width:20px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.gulir{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 12px 7px 0;border-bottom:1px solid var(--garis);white-space:nowrap}
+th{color:var(--teks2);font-weight:600;font-size:14px}
+pre{height:220px;overflow:auto;margin:10px 0;padding:10px;background:var(--bg);border-radius:6px;font:12.5px/1.45 Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+details summary{cursor:pointer;font-weight:600;min-height:28px;list-style:none}
+details summary::-webkit-details-marker{display:none}
+.baris{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.baris>*{min-width:0}
+input{font:inherit;font-size:14px;color:inherit;background:var(--bg);border:1px solid var(--garis);border-radius:8px;padding:7px 10px;width:100%}
+.mono{font-family:Consolas,"JetBrains Mono",monospace;font-variant-numeric:tabular-nums}
+#tip{position:fixed;pointer-events:none;background:var(--kartu);border:1px solid var(--garis);border-radius:8px;padding:8px 10px;font-size:14px;box-shadow:0 4px 14px #0003;display:none;z-index:20}
+#tip b{font-size:15px}
+.batang{height:10px;border-radius:5px;background:var(--garis);margin-top:8px;overflow:hidden}
+.batang i{display:block;height:100%;border-radius:5px}
+[hidden]{display:none!important}
+.kiri,.kanan{display:flex;flex-direction:column;gap:14px;min-width:0}
+.lipat{position:relative}
+.lipat .isi{margin-top:10px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.form-grid .penuh{grid-column:1/-1}
+.form-grid label{display:block;font-size:12.5px;font-weight:600;color:var(--teks2);margin-bottom:4px}
+.catatan{font-size:12.5px;color:var(--teks2);padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--garis)}
+.catatan.galat{background:var(--awas2);color:var(--teks);border-color:var(--awas)}
+.kartu.lama{border-style:dashed;border-color:var(--awas)}
+.kecil{padding:5px 10px!important;min-height:32px!important;font-size:13px!important}
+.topik-tabel td,.topik-tabel th{padding:4px 8px 4px 0;font-size:12.5px}
+.sumber-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--garis);font-size:12.5px;color:var(--teks2)}
+.sumber-bar strong{color:var(--teks)}
+/* Layar laptop: semua muat satu layar tanpa menggulir halaman */
+@media(min-width:900px){
+  html,body{height:100%;overflow:hidden}
+  main{max-width:none;height:100vh;padding:10px 14px;gap:10px;grid-template-columns:minmax(0,1fr) clamp(370px,31vw,500px);grid-template-rows:auto minmax(0,1fr)}
+  header{grid-column:1/-1;gap:8px 10px}
+  .kiri,.kanan{gap:10px;min-height:0}
+  header .sub{margin-top:0}
+  header button,header select{min-height:36px;padding:5px 12px;font-size:14px}
+  .kartu{padding:10px 14px}
+  h2{margin-bottom:4px;font-size:14px}
+  #grafikKartu{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+  #grafik{flex:1 1 0;min-height:0}
+  #rel{max-height:18vh}
+  .kanan>*{flex:none}
+  .kanan .dua{gap:10px}
+  .status{font-size:22px;gap:8px}
+  .ikon{width:32px;height:32px}
+  .angka{margin-top:3px;font-size:14px;line-height:1.35}
+  .tiga{display:flex!important;flex-direction:column;gap:0!important;background:var(--kartu);border:1px solid var(--garis);border-radius:10px;padding:4px 14px}
+  .tiga .kartu{border:0;border-radius:0;padding:7px 0;display:grid;grid-template-columns:92px minmax(0,1fr);column-gap:12px;align-items:center}
+  .tiga .kartu+.kartu{border-top:1px solid var(--garis)}
+  .tiga h2{grid-row:1/4;margin:0}
+  .tiga .status{font-size:17px}
+  .tiga .ikon{width:24px;height:24px}
+  .tiga .kartu>:not(h2){grid-column:2}
+  .tiga .angka{margin-top:1px;font-size:13px}
+  .tiga .batang{margin-top:3px;height:7px}
+  #riwayat{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+  #riwayat .gulir{flex:1 1 0;min-height:0;overflow:auto}
+  #btnHapus{min-height:30px;padding:2px 12px;margin-top:6px!important;align-self:flex-start}
+  .kanan th{position:sticky;top:0;background:var(--kartu)}
+  .kanan th,.kanan td{padding:4px 10px 4px 0;font-size:13.5px}
+  .lipat{padding:6px 12px}
+  .lipat summary{min-height:0;font-size:14px}
+  .lipat .isi{position:absolute;right:0;top:calc(100% + 6px);width:min(540px,92vw);max-height:80vh;overflow:auto;margin:0;padding:12px;background:var(--kartu);border:1px solid var(--garis);border-radius:10px;box-shadow:0 8px 30px #0004;z-index:12}
+  .lipat pre{height:min(300px,42vh);margin-top:8px}
+}
+@media(min-width:900px) and (max-height:680px){
+  main{padding:6px 10px;gap:7px}
+  .kiri,.kanan,.kanan .dua{gap:7px}
+  .kartu{padding:7px 10px}
+  .status{font-size:18px}
+  .ikon{width:26px;height:26px}
+  .tiga .kartu{padding:4px 0}
+  #rel{max-height:16vh}
+  .angka{font-size:13px}
+}
+@media(max-width:640px){
+  .dua,.tiga,.form-grid{grid-template-columns:1fr}
+  .form-grid .penuh{grid-column:auto}
+}
+</style>
 </head>
 <body>
-  <div class="page-shell">
-    <!-- Top Header -->
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand">
-          <div class="brand-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2 16c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4.5 0 3 1.5 4.5 0" />
-              <path d="M2 11c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4.5 0 3 1.5 4.5 0" />
-              <path d="M12 3v4" />
-            </svg>
-          </div>
-          <div class="brand-text">
-            <h1 class="brand-title">SiagaBanjir</h1>
-            <p class="brand-sub mono">Versi 0.5</p>
-          </div>
-        </div>
-
-        <div class="topbar-actions">
-          <label class="node-picker" title="Pilih node yang ditampilkan">
-            <select class="select-input mono" id="activeNodeSelect" aria-label="Pilih node aktif" disabled>
-              <option value="">Menunggu node...</option>
-            </select>
-          </label>
-
-          <button class="conn-pill connecting" id="connPill" type="button" title="Status koneksi EMQX — klik untuk informasi broker">
-            <span class="status-dot connecting pulse" id="connDot"></span>
-            <span id="connLabel">Menghubungkan...</span>
-          </button>
-
-          <button class="btn btn-secondary btn-sm" id="toggleStreamBtn" type="button" aria-pressed="false" title="Jeda atau lanjutkan pembaruan tampilan">
-            <svg id="streamIconPause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="6" y="4" width="4" height="16" rx="1" />
-              <rect x="14" y="4" width="4" height="16" rx="1" />
-            </svg>
-            <svg id="streamIconPlay" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="5 3 19 12 5 21 5 3" />
-            </svg>
-            <span id="streamBtnLabel">Jeda</span>
-          </button>
-
-          <button class="icon-btn" id="themeToggle" type="button" aria-label="Ganti mode tampilan gelap atau terang" title="Mode tampilan">
-            <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
-            <svg id="iconSun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="5" />
-              <line x1="12" y1="1" x2="12" y2="3" />
-              <line x1="12" y1="21" x2="12" y2="23" />
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-              <line x1="1" y1="12" x2="3" y2="12" />
-              <line x1="21" y1="12" x2="23" y2="12" />
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-            </svg>
-          </button>
-
-          <button class="icon-btn" id="openSettingsBtn" type="button" aria-label="Informasi Broker EMQX &amp; Topik" title="Informasi Broker &amp; Topik">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09c-.74-.02-1.25.4-1.51 1z" />
-            </svg>
-          </button>
-        </div>
-      </div>
-    </header>
-
-    <!-- Single-Page Summary Content -->
-    <main class="content">
-      <!-- Connection Error Banner (hidden when connected cleanly) -->
-      <div class="alert-banner error-banner hidden" id="connErrorBanner" role="alert">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="10" />
-          <line x1="12" y1="8" x2="12" y2="12" />
-          <line x1="12" y1="16" x2="12.01" y2="16" />
-        </svg>
-        <p id="connErrorBannerText"></p>
-        <button class="btn btn-secondary btn-sm" id="bannerRetryBtn" type="button">Hubungkan Ulang</button>
-      </div>
-
-      <!-- Stale Data Banner (shown only when selected node online === 'offline') -->
-      <div class="alert-banner stale-banner hidden" id="staleBanner" role="alert">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-          <line x1="12" y1="9" x2="12" y2="13" />
-          <line x1="12" y1="17" x2="12.01" y2="17" />
-        </svg>
-        <p id="staleBannerText"></p>
-      </div>
-
-      <!-- KPI Row -->
-      <section class="kpi-grid" aria-label="Ringkasan metrik utama">
-        <article class="card kpi-card" id="kpiWaterCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Tinggi Air</span>
-            <span class="badge badge-slate stale-chip hidden" id="kpiWaterStale">Data Lama</span>
-          </div>
-          <div class="kpi-value-row">
-            <span class="kpi-value mono" id="kpiHeight">--</span>
-            <span class="kpi-unit">cm</span>
-          </div>
-          <div class="kpi-foot">
-            <span class="delta neutral mono" id="kpiHeightPct">Menunggu data</span>
-            <canvas class="sparkline" id="sparkHeight" width="88" height="26" aria-hidden="true"></canvas>
-          </div>
-        </article>
-
-        <article class="card kpi-card status-kpi" id="kpiStatusCard">
-          <div class="kpi-top">
-            <span class="kpi-label">Status Alarm</span>
-          </div>
-          <div class="kpi-value-row">
-            <span class="status-big mono" id="kpiStatusText">--</span>
-          </div>
-          <div class="kpi-foot wrap-foot">
-            <span class="muted-xs">Ambang: <strong class="mono" id="kpiStatusAmbang">-</strong></span>
-            <span class="muted-xs">AI: <strong class="mono" id="kpiStatusAi">-</strong></span>
-          </div>
-        </article>
-
-        <article class="card kpi-card">
-          <div class="kpi-top">
-            <span class="kpi-label">Ramalan AI</span>
-          </div>
-          <div class="kpi-value-row">
-            <span class="kpi-value mono" id="kpiRamal">--</span>
-            <span class="kpi-unit" id="kpiRamalUnit">cm</span>
-          </div>
-          <div class="kpi-foot">
-            <span class="delta neutral mono" id="kpiEta">ETA: -</span>
-            <canvas class="sparkline" id="sparkRamal" width="88" height="26" aria-hidden="true"></canvas>
-          </div>
-        </article>
-
-        <article class="card kpi-card">
-          <div class="kpi-top">
-            <span class="kpi-label">Laju &amp; Hujan</span>
-          </div>
-          <div class="kpi-value-row">
-            <span class="kpi-value mono" id="kpiLaju">--</span>
-            <span class="kpi-unit">cm/mnt</span>
-          </div>
-          <div class="kpi-foot">
-            <span class="delta neutral" id="kpiHujan">Hujan: -</span>
-            <span class="mono muted-xs" id="kpiServo">servo: -</span>
-          </div>
-        </article>
-      </section>
-
-      <!-- Chart + Tank Gauge -->
-      <section class="charts-grid" aria-label="Grafik dan indikator ketinggian">
-        <article class="card chart-card">
-          <div class="card-header wrap">
-            <div>
-              <h2 class="card-title">Tren Real-Time</h2>
-              <p class="card-desc" id="trendSubtitle">Menunggu data dari topik <code>siagabanjir/+/data</code></p>
-            </div>
-            <div class="segmented" role="group" aria-label="Pilih metrik grafik">
-              <button class="seg-btn active" type="button" data-metric="water">Tinggi &amp; AI</button>
-              <button class="seg-btn" type="button" data-metric="laju">Laju</button>
-              <button class="seg-btn" type="button" data-metric="hujan">Hujan</button>
-            </div>
-          </div>
-          <div class="chart-legend" id="trendLegend"></div>
-          <div class="chart-wrap">
-            <canvas id="trendChart" aria-label="Grafik tren data sensor SiagaBanjir"></canvas>
-            <div class="chart-tooltip hidden" id="trendTooltip" role="tooltip"></div>
-          </div>
-        </article>
-
-        <article class="card gauge-card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Indikator Air</h2>
-              <p class="card-desc mono" id="gaugeNodeTitle">-</p>
-            </div>
-            <span class="badge badge-slate mono" id="gaugeOnlineBadge">-</span>
-          </div>
-
-          <div class="water-gauge-box">
-            <div class="water-tank" aria-label="Visual ketinggian air">
-              <div class="tank-fill aman" id="tankFill" style="height: 0%"></div>
-              <div class="tank-ramal-line hidden" id="tankRamalLine" title="Ramalan AI"></div>
-              <div class="tank-mark mark-awas" style="bottom: 75%"><span>AWAS 12</span></div>
-              <div class="tank-mark mark-siaga" style="bottom: 50%"><span>SIAGA 8</span></div>
-              <div class="tank-mark mark-waspada" style="bottom: 25%"><span>WASPADA 4</span></div>
-            </div>
-            <div class="tank-summary">
-              <div class="tank-stat">
-                <span>Jarak sensor</span>
-                <strong class="mono" id="specJarak">-- cm</strong>
-              </div>
-              <div class="tank-stat">
-                <span>Mode pintu air</span>
-                <strong class="mono" id="specServo">--</strong>
-              </div>
-              <div class="tank-stat">
-                <span>Sinyal WiFi</span>
-                <strong class="mono" id="specRssi">-- dBm</strong>
-              </div>
-              <div class="tank-stat">
-                <span>Update terakhir</span>
-                <strong class="mono" id="statLastUpdate">--:--:--</strong>
-              </div>
-            </div>
-          </div>
-        </article>
-      </section>
-
-      <!-- Bottom Summary: Nodes (Devices) + MQTT Log -->
-      <section class="lower-grid" aria-label="Daftar node dan log pesan MQTT">
-        <article class="card">
-          <div class="card-header wrap">
-            <div>
-              <h2 class="card-title">Node Sensor <span class="count-pill mono" id="nodeCountBadge">0</span></h2>
-              <p class="card-desc">Klik node untuk memantau detailnya di atas</p>
-            </div>
-          </div>
-          <div class="node-cards-grid" id="nodesGrid">
-            <div class="empty-state">Menunggu pesan dari broker EMQX...</div>
-          </div>
-        </article>
-
-        <article class="card log-card">
-          <div class="card-header wrap">
-            <div>
-              <h2 class="card-title">Log Pesan MQTT <span class="count-pill mono" id="msgCountBadge">0</span></h2>
-              <p class="card-desc">Klik pesan untuk melihat payload lengkap</p>
-            </div>
-            <div class="log-controls">
-              <select class="select-input select-sm" id="channelFilter" aria-label="Filter topik">
-                <option value="all">Semua</option>
-                <option value="data">data</option>
-                <option value="status">status</option>
-                <option value="online">online</option>
-              </select>
-              <button class="btn btn-secondary btn-sm" id="clearLogBtn" type="button">Hapus</button>
-            </div>
-          </div>
-
-          <div class="recent-feed" id="recentFeed">
-            <div class="empty-state">Belum ada pesan masuk.</div>
-          </div>
-
-          <div class="inline-inspector hidden" id="inlineInspector">
-            <div class="inline-inspector-head">
-              <code class="mono" id="inspTopic">-</code>
-              <div class="inline-inspector-actions">
-                <span class="muted-xs mono" id="inspMeta">-</span>
-                <button class="btn btn-secondary btn-sm" id="copyPayloadBtn" type="button">Salin</button>
-                <button class="btn-icon-xs" id="closeInspectorBtn" type="button" aria-label="Tutup payload">✕</button>
-              </div>
-            </div>
-            <pre class="code-panel mono" id="payloadViewer"></pre>
-          </div>
-        </article>
-      </section>
-    </main>
+<main>
+<header>
+  <div class="judul">
+    <h1>SiagaBanjir</h1>
+    <span class="versi">Versi 0.5</span>
   </div>
 
-  <!-- Broker EMQX & Subscribe Info Modal (Read-Only / Automatic) -->
-  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div>
-          <h2 class="card-title" id="settingsModalTitle">Informasi Broker EMQX &amp; Topik</h2>
-          <p class="card-desc">Identitas MQTT terhubung otomatis dari konfigurasi server (read-only)</p>
-        </div>
-        <button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="Tutup informasi broker">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
-        </button>
+  <select id="pilihNode" class="mono" aria-label="Pilih node sensor" disabled>
+    <option value="">Menunggu node...</option>
+  </select>
+
+  <span id="statusPil" class="status-pil" role="status" title="Klik untuk pengaturan Broker &amp; Topik">
+    <span class="titik"></span>
+    <span id="sambung">Menghubungkan...</span>
+  </span>
+
+  <details class="kartu lipat" id="lipatLog">
+    <summary>Log MQTT (<span id="jmlLog" class="mono">0</span>)</summary>
+    <div class="isi">
+      <div class="baris" style="justify-content:space-between">
+        <select id="filterKanal" class="kecil" aria-label="Filter jenis topik">
+          <option value="all">Semua topik</option>
+          <option value="data">data</option>
+          <option value="status">status</option>
+          <option value="online">online</option>
+        </select>
+        <button type="button" id="btnBersihLog" class="kecil">Bersihkan log</button>
+      </div>
+      <pre id="log" tabindex="0">Belum ada pesan MQTT masuk.</pre>
+    </div>
+  </details>
+
+  <details class="kartu lipat" id="lipatBroker">
+    <summary aria-label="Pengaturan Broker EMQX dan Topik" title="Pengaturan Broker EMQX &amp; Topik">⚙</summary>
+    <div class="isi">
+      <div class="sumber-bar">
+        <span>Sumber: <strong id="sumberCfg">Memuat /api/mqtt-config...</strong></span>
+        <button type="button" id="btnMuatEnv" class="kecil">Muat Env Vercel</button>
       </div>
 
-      <div class="modal-body">
-        <div class="config-source-bar">
-          <div class="source-meta">
-            <span class="badge badge-waspada" id="modalConnBadge">Menghubungkan...</span>
-            <span class="field-hint">Sumber: <strong id="configSourceLabel">Vercel Env (/api/mqtt-config)</strong></span>
-          </div>
-          <button class="btn btn-secondary btn-sm" type="button" id="reconnectBtn">Hubungkan Ulang</button>
+      <div class="baris" style="margin-top:8px">
+        <span class="sub" style="margin:0;font-size:12.5px">Preset:</span>
+        <button type="button" id="btnPresetPublik" class="kecil">EMQX Publik</button>
+        <button type="button" id="btnPresetCloud" class="kecil">EMQX Cloud</button>
+      </div>
+
+      <form id="formBroker" class="form-grid" novalidate>
+        <div class="penuh">
+          <label for="inUrl">Broker WebSocket URL (WSS)</label>
+          <input id="inUrl" class="mono" type="text" placeholder="wss://ALAMAT.ala.asia-southeast1.emqxsl.com:8084/mqtt" required>
         </div>
-
-        <div class="conn-log hidden" id="brokerErrorBox" role="alert"></div>
-
-        <div class="info-grid" aria-label="Detail identitas MQTT aktif">
-          <div class="info-item span-2">
-            <span class="info-label">Broker Host (WSS)</span>
-            <code class="info-value mono" id="infoBrokerHost">-</code>
-          </div>
-
-          <div class="info-item span-2">
-            <span class="info-label">Client ID (Otomatis per tab)</span>
-            <code class="info-value mono" id="infoClientId">-</code>
-          </div>
-
-          <div class="info-item">
-            <span class="info-label">Filter <code>NODE_ID</code></span>
-            <code class="info-value mono" id="infoNodeId">+</code>
-          </div>
-
-          <div class="info-item">
-            <span class="info-label">Keep Alive</span>
-            <code class="info-value mono" id="infoKeepAlive">30 dtk</code>
-          </div>
-
-          <div class="info-item">
-            <span class="info-label">Autentikasi</span>
-            <span class="info-value" id="infoAuthStatus">-</span>
-          </div>
-
-          <div class="info-item">
-            <span class="info-label">Versi Dashboard</span>
-            <code class="info-value mono">Versi 0.5</code>
+        <div>
+          <label for="inNode">Filter NODE_ID</label>
+          <input id="inNode" class="mono" type="text" value="+" placeholder="+ atau node1">
+        </div>
+        <div>
+          <label for="inKeep">Keep Alive (detik)</label>
+          <input id="inKeep" class="mono" type="number" value="30" min="10" max="600">
+        </div>
+        <div class="penuh">
+          <label for="inClient">Client ID (unik per tab)</label>
+          <div class="baris">
+            <input id="inClient" class="mono" type="text" style="flex:1" required>
+            <button type="button" id="btnAcakId" class="kecil">Acak</button>
           </div>
         </div>
+        <div>
+          <label for="inUser">Username Dasbor</label>
+          <input id="inUser" type="text" placeholder="Kosong jika publik" autocomplete="username">
+        </div>
+        <div>
+          <label for="inPass">Password Dasbor</label>
+          <input id="inPass" type="password" placeholder="••••••••" autocomplete="current-password">
+        </div>
 
-        <div class="modal-section">
-          <h3 class="mini-heading">Topik Subscribe Aktif (Read-Only)</h3>
-          <div class="sub-table-wrap">
-            <table class="data-table compact-table">
-              <thead>
-                <tr>
-                  <th>Topik</th>
-                  <th>QoS</th>
-                  <th>Retain</th>
-                </tr>
-              </thead>
-              <tbody id="coreTopicsBody"></tbody>
-            </table>
-          </div>
-          <p class="field-hint mt-8">
-            Topik <code id="cmdTopicPreview">siagabanjir/+/cmd</code> tidak di-subscribe / tidak di-publish. Perubahan broker &amp; kredensial dilakukan melalui Environment Variables Vercel.
-          </p>
+        <div id="boxGalat" class="catatan galat penuh" hidden></div>
+
+        <div class="baris penuh">
+          <button type="submit" class="utama kecil">Hubungkan &amp; Subscribe</button>
+          <button type="button" id="btnPutus" class="kecil">Putuskan</button>
+        </div>
+      </form>
+
+      <div style="margin-top:12px">
+        <h2>Topik Subscribe Aktif (Read-Only)</h2>
+        <div class="gulir">
+          <table class="topik-tabel">
+            <thead><tr><th>Topik</th><th>QoS</th><th>Retain</th></tr></thead>
+            <tbody id="tabelTopik"></tbody>
+          </table>
+        </div>
+        <div class="sub" style="font-size:12px;margin-top:6px">
+          Topik <code id="topikCmd" class="mono">siagabanjir/+/cmd</code> tidak di-subscribe / tidak di-publish (khusus monitoring).
         </div>
       </div>
     </div>
+  </details>
+
+  <button id="btnJeda" type="button" aria-pressed="false">Jeda</button>
+  <button id="btnTema" type="button" aria-label="Ganti mode tampilan gelap atau terang" title="Mode tampilan">🌙</button>
+</header>
+
+<div class="kiri">
+  <section class="kartu" id="pesanKartu" aria-live="polite">
+    <div id="pesan" class="pesan">Menghubungkan ke broker MQTT...</div>
+    <div id="sub" class="sub">Memuat konfigurasi dari /api/mqtt-config dan subscribe ke topik siagabanjir/+/data.</div>
+  </section>
+
+  <section class="kartu" id="grafikKartu">
+    <h2 id="grafikJudul">Tinggi air di maket (cm): 30 detik terakhir dan ramalan 1 jam ke depan</h2>
+    <div id="legenda" class="legenda"></div>
+    <svg id="grafik" viewBox="0 0 1000 360" role="img" aria-label="Grafik tinggi air dan ramalan AI"></svg>
+  </section>
+
+  <section class="kartu">
+    <h2>Posisi pelat</h2>
+    <svg id="rel" viewBox="0 6 1000 138" role="img" aria-label="Posisi pelat terhadap sensor"></svg>
+  </section>
+</div>
+
+<div class="kanan">
+  <div class="dua">
+    <section class="kartu" id="kartuKini">
+      <h2>Status sekarang</h2>
+      <div id="kini" class="status">-</div>
+      <div id="kiniA" class="angka">Dihitung dari jarak (set point)</div>
+      <div id="laju" class="angka" hidden></div>
+    </section>
+    <section class="kartu" id="kartuAi">
+      <h2 id="aiJudul">Ramalan AI (1 jam di sungai)</h2>
+      <div id="ai" class="status">-</div>
+      <div id="aiA" class="angka">Menunggu data dari broker MQTT</div>
+      <div id="aiW" class="angka" style="color:var(--teks);font-weight:600" hidden></div>
+    </section>
   </div>
 
-  <!-- Toast -->
-  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+  <div class="dua tiga">
+    <section class="kartu">
+      <h2>Sensor hujan</h2>
+      <div id="hujan" class="status">-</div>
+      <div id="hujanA" class="angka">Menunggu data</div>
+    </section>
+    <section class="kartu">
+      <h2>Pintu air (servo)</h2>
+      <div id="servo" class="status">-</div>
+      <div id="servoA" class="angka">Mengikuti status / AI</div>
+    </section>
+    <section class="kartu">
+      <h2 id="batJudul">Baterai / WiFi</h2>
+      <div id="bat" class="status">-</div>
+      <div id="batBar" class="batang" hidden><i></i></div>
+      <div id="batA" class="angka">Menunggu data</div>
+    </section>
+  </div>
 
-  <script src="app.js"></script>
+  <section class="kartu" id="riwayat">
+    <h2>Riwayat perubahan status (terbaru di atas)</h2>
+    <div class="gulir" tabindex="0">
+      <table>
+        <thead><tr><th>Jam</th><th>Arah</th><th>Perubahan</th><th>Lama</th></tr></thead>
+        <tbody id="riwayatIsi"><tr><td colspan="4">Belum ada perubahan status.</td></tr></tbody>
+      </table>
+    </div>
+    <button id="btnHapus" type="button" style="margin-top:12px" hidden>Hapus riwayat</button>
+  </section>
+</div>
+</main>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+/* ---------------- KONSTANTA SIAGABANJIR (firmware/main/perangkat.h & main.c) ---------------- */
+const NAMA = ["AMAN", "WASPADA", "SIAGA", "AWAS"];
+const WARNA = ["--aman", "--waspada", "--siaga", "--awas"];
+const LEVEL = [4, 8, 12];                  // batas WASPADA, SIAGA, AWAS (cm)
+const SUDUT_SERVO = [0, 30, 60, 90];       // sudut servo otomatis per status
+const H_PASANG_DEF = 20.18;                // cm, dari perangkat.h
+const SKALA_DEF = 0.9615;                  // koreksi jarak US-100
+const H_BAHAYA = 12.0;                     // cm, awal AWAS
+const KEY_CFG = "siagabanjir-emqx-cfg";
+const KEY_TEMA = "siagabanjir-theme";
+const DEFAULT_WSS = "wss://broker.emqx.io:8084/mqtt";
+let BATAS = LEVEL.map(v => H_PASANG_DEF - v);
+
+const cm = v => v.toFixed(1).replace(".", ",");
+const kelasJarak = j => j <= BATAS[2] ? 3 : j <= BATAS[1] ? 2 : j <= BATAS[0] ? 1 : 0;
+const idxStatus = s => NAMA.indexOf(String(s || "").trim().toUpperCase());
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const jamStr = ts => new Date(ts).toLocaleTimeString("id-ID", { hour12: false }).replace(/\./g, ":");
+const acakClientId = () => "siagabanjir-web-" + Math.random().toString(16).slice(2, 8);
+
+/* ---------------- STATE APLIKASI ---------------- */
+function buatNode(id) {
+  return {
+    id,
+    hp: H_PASANG_DEF,
+    sk: SKALA_DEF,
+    online: "online",         // "online" | "offline" (dari topik .../online)
+    adaData: false,
+    gagal: false,
+    jarak: null,              // jarak pelat terkoreksi (cm) untuk rel
+    jarakMentah: null,        // field "jarak" dari JSON sebelum skala
+    h: null,                  // tinggi air (cm)
+    hPct: 0,                  // % batas AWAS
+    kini: null,               // indeks status set point (status_ambang)
+    statusAkhir: null,        // indeks status alarm final (status / topik status)
+    ai: null,                 // indeks status ramalan AI (status_ai)
+    aiCm: null,               // ramalan puncak AI (cm), null jika -1
+    lajuMenit: null,          // field "laju" dari MQTT (cm/menit)
+    eta: -1,                  // perkiraan menit sampai AWAS (-1 = tidak naik)
+    hujan: null,              // true/false
+    sentuh: 0,                // sentuhan dalam 6 detik
+    servo: null,              // "auto" | "manual" | angka sudut
+    rssi: null,               // dBm WiFi
+    bat: null,                // { ada, v, persen } jika firmware mengirim
+    jalur: null,              // opsional 6 titik jalur AI jika nanti dikirim
+    riwayatJ: [],
+    halusJ: null,
+    tJ: 0,
+    menit: null,
+    naikKe: null,
+    tanda: null,
+    stat: null,
+    statTs: 0,
+    terakhir: Date.now(),
+    t0: Date.now(),
+    titik: [],
+    riwayat: [],
+  };
+}
+
+function muatCfgLokal() {
+  try {
+    const r = JSON.parse(localStorage.getItem(KEY_CFG) || "{}");
+    return {
+      url: typeof r.brokerUrl === "string" && r.brokerUrl.trim() ? r.brokerUrl.trim() : DEFAULT_WSS,
+      node: typeof r.nodeIdPattern === "string" && r.nodeIdPattern.trim() ? r.nodeIdPattern.trim() : "+",
+      keep: clamp(Number(r.keepAlive) || 30, 10, 600),
+    };
+  } catch {
+    return { url: DEFAULT_WSS, node: "+", keep: 30 };
+  }
+}
+
+function simpanCfgLokal(url, node, keep) {
+  try { localStorage.setItem(KEY_CFG, JSON.stringify({ brokerUrl: url, nodeIdPattern: node, keepAlive: keep })); } catch {}
+}
+
+const cfgAwal = muatCfgLokal();
+const S = {
+  conn: "connecting",        // connecting | live | disconnected | error
+  err: "",
+  sumber: "Memuat /api/mqtt-config...",
+  jeda: false,
+  url: cfgAwal.url,
+  nodePattern: cfgAwal.node,
+  keepAlive: cfgAwal.keep,
+  clientId: acakClientId(),
+  auth: { user: "", pass: "" },
+  client: null,
+  nodes: {},
+  aktifId: "",
+  logs: [],
+  filterKanal: "all",
+  detik: 6,
+};
+
+function nodeAktif() {
+  if (S.aktifId && S.nodes[S.aktifId]) return S.nodes[S.aktifId];
+  const ks = Object.keys(S.nodes);
+  if (ks.length) { S.aktifId = ks[0]; return S.nodes[ks[0]]; }
+  return null;
+}
+
+/* ---------------- TOPIK SUBSCRIBE (sesuai firmware/main/main.c & BACA_DULU_IOT.md) ---------------- */
+function daftarTopik(pola = S.nodePattern) {
+  const p = (pola || "+").trim() || "+";
+  return [
+    { topic: `siagabanjir/${p}/data`, qos: 0, retain: "Tidak" },
+    { topic: `siagabanjir/${p}/status`, qos: 1, retain: "Ya" },
+    { topic: `siagabanjir/${p}/online`, qos: 1, retain: "Ya" },
+  ];
+}
+
+function uraiTopik(topik) {
+  const m = /^siagabanjir\/([^/]+)\/(data|status|online)$/.exec(topik);
+  return m ? { nodeId: m[1], kanal: m[2] } : null;
+}
+
+function renderTabelTopik() {
+  const p = ($("inNode").value || S.nodePattern || "+").trim() || "+";
+  $("tabelTopik").innerHTML = daftarTopik(p)
+    .map(t => `<tr><td class="mono">${esc(t.topic)}</td><td class="mono">QoS ${t.qos}</td><td>${t.retain}</td></tr>`)
+    .join("");
+  $("topikCmd").textContent = `siagabanjir/${p}/cmd`;
+}
+
+/* ---------------- PEMROSESAN PESAN MQTT ---------------- */
+function prosesPesan(topik, teks, qos, retain) {
+  const now = Date.now();
+  const info = uraiTopik(topik);
+  const kanal = info ? info.kanal : "lain";
+
+  if (!S.jeda) {
+    S.logs.unshift({ ts: now, topik, kanal, qos, retain: !!retain, teks });
+    if (S.logs.length > 80) S.logs.pop();
+  }
+
+  if (!info) {
+    if (!S.jeda) gambarSegera();
+    return;
+  }
+
+  if (!S.nodes[info.nodeId]) {
+    S.nodes[info.nodeId] = buatNode(info.nodeId);
+    if (!S.aktifId) S.aktifId = info.nodeId;
+  }
+  const N = S.nodes[info.nodeId];
+
+  if (kanal === "online") {
+    const v = teks.trim().toLowerCase();
+    N.online = v === "offline" ? "offline" : "online";
+    if (N.online === "online") N.terakhir = now;
+  } else if (kanal === "status") {
+    const k = idxStatus(teks);
+    if (k >= 0) {
+      catatPerubahan(N, k, now);
+      N.statusAkhir = k;
+      if (N.kini == null) N.kini = k;
+    }
+    N.terakhir = now;
+  } else if (kanal === "data") {
+    let d;
+    try { d = JSON.parse(teks); } catch { d = null; }
+    if (d && typeof d === "object") {
+      const h = Number(d.h);
+      const jarakRaw = Number(d.jarak);
+      const laju = Number(d.laju);
+      const hujan = Number(d.hujan);
+      const ramal = Number(d.ramal);
+      const eta = Number(d.eta);
+      const rssi = Number(d.rssi);
+      const hPct = Number(d.h_pct);
+
+      N.gagal = Number.isFinite(jarakRaw) && jarakRaw < 0;
+      if (Number.isFinite(jarakRaw) && jarakRaw >= 0) N.jarakMentah = jarakRaw;
+      if (Number.isFinite(h)) {
+        N.h = h;
+        N.jarak = clamp(N.hp - h, 0, 22);
+      } else if (Number.isFinite(jarakRaw) && jarakRaw >= 0) {
+        N.jarak = jarakRaw * N.sk;
+        N.h = clamp(N.hp - N.jarak, 0, N.hp);
+      }
+      N.hPct = Number.isFinite(hPct) ? Math.round(hPct) : (N.h != null ? Math.round(N.h * 100 / H_BAHAYA) : 0);
+
+      const stFinal = idxStatus(d.status);
+      const stAmbang = idxStatus(d.status_ambang);
+      const stAi = idxStatus(d.status_ai);
+      if (stAmbang >= 0) N.kini = stAmbang;
+      else if (N.h != null) N.kini = kelasJarak(N.hp - N.h);
+      if (stFinal >= 0) N.statusAkhir = stFinal;
+      else if (N.kini != null) N.statusAkhir = N.kini;
+
+      if (Number.isFinite(ramal) && ramal >= 0) {
+        N.aiCm = ramal;
+        N.ai = stAi >= 0 ? stAi : kelasJarak(N.hp - ramal);
+      } else {
+        N.aiCm = null;
+        N.ai = stAi >= 0 ? stAi : null;
+      }
+
+      if (Number.isFinite(laju)) N.lajuMenit = laju;
+      N.eta = Number.isFinite(eta) ? eta : -1;
+      if (Number.isFinite(hujan)) {
+        N.sentuh = Math.max(0, Math.round(hujan));
+        N.hujan = N.sentuh > 0;
+      }
+      if (d.servo !== undefined && d.servo !== null) N.servo = d.servo;
+      if (Number.isFinite(rssi) && rssi !== 0) N.rssi = Math.round(rssi);
+
+      // Dukungan opsional bila firmware menambahkan baterai atau 6 titik jalur AI
+      if (Number.isFinite(Number(d.bat_pct))) {
+        N.bat = {
+          ada: d.bat_on !== undefined ? !!d.bat_on : true,
+          v: Number.isFinite(Number(d.bat_v)) ? Number(d.bat_v) : null,
+          persen: clamp(Math.round(Number(d.bat_pct)), 0, 100),
+        };
+      }
+      if (Array.isArray(d.jalur) && d.jalur.length === 6 && d.jalur.every(x => Number.isFinite(Number(x)))) {
+        N.jalur = d.jalur.map(Number);
+      } else {
+        N.jalur = null;
+      }
+
+      N.adaData = true;
+      N.terakhir = now;
+      if (!retain && N.online !== "online") N.online = "online";
+
+      if (N.h != null && !N.gagal) {
+        const xSec = (now - N.t0) / 1000;
+        const rawH = Number.isFinite(Number(d.mentah)) ? N.hp - Number(d.mentah) * N.sk : N.h;
+        N.titik.push({ x: xSec, air: N.h, ai: N.aiCm, raw: rawH });
+        if (N.titik.length > 2 && N.titik[N.titik.length - 1].x - N.titik[0].x > 90) N.titik.shift();
+        saringRamalan(N);
+      }
+
+      const stCatat = N.kini != null ? N.kini : N.statusAkhir;
+      if (stCatat != null) catatPerubahan(N, stCatat, now);
+    }
+  }
+
+  if (!S.jeda) gambarSegera();
+}
+
+function catatPerubahan(N, stBaru, ts) {
+  if (stBaru == null || stBaru < 0) return;
+  if (N.stat == null) { N.stat = stBaru; N.statTs = ts; return; }
+  if (stBaru === N.stat) return;
+  const x = (ts - N.t0) / 1000;
+  const lamaDetik = Math.max(0, (ts - N.statTs) / 1000);
+  const batasCm = stBaru > N.stat ? LEVEL[Math.min(2, stBaru - 1)] : LEVEL[Math.min(2, stBaru)];
+  N.riwayat.push({
+    x,
+    dari: N.stat,
+    ke: stBaru,
+    cm: batasCm,
+    lama: lamaDetik,
+    jam: jamStr(ts),
+  });
+  if (N.riwayat.length > 200) N.riwayat.shift();
+  N.stat = stBaru;
+  N.statTs = ts;
+}
+
+/* ---------------- FILTER & KURVA GRAFIK (adaptasi untuk 1 Hz MQTT) ---------------- */
+const LONJAK = 1.5, HALUS = 1.4, HALUS_CEPAT = 0.45;
+function saring(T) {
+  const n = T.length;
+  if (!n) return;
+  const v = T.map(t => t.air);
+  for (let i = 1; i < n - 1; i++) {
+    const masuk = v[i] - v[i - 1], langkah = i > 1 ? Math.abs(v[i - 1] - v[i - 2]) : 0;
+    if (Math.abs(masuk) < LONJAK || Math.abs(masuk) < 2.5 * langkah) continue;
+    for (let k = i + 1; k <= Math.min(n - 1, i + 3); k++) {
+      if (Math.abs(v[k] - v[i - 1]) < Math.max(1, .3 * Math.abs(masuk))) {
+        for (let q = i; q < k; q++) v[q] = v[i - 1] + (v[k] - v[i - 1]) * (q - i + 1) / (k - i + 1);
+        break;
+      }
+    }
+  }
+  const cocok = (i, h) => {
+    let a = 0, b = 0, c = 0, d = 0, e = 0;
+    const x0 = T[i].x;
+    const tambah = j => {
+      const x = T[j].x - x0, w = Math.exp(-x * x / (2 * h * h));
+      a += w; b += w * x; c += w * x * x; d += w * v[j]; e += w * x * v[j];
+    };
+    for (let j = i; j >= 0 && x0 - T[j].x < 3 * h; j--) tambah(j);
+    for (let j = i + 1; j < n && T[j].x - x0 < 3 * h; j++) tambah(j);
+    const k = a * c - b * b;
+    return k > 1e-6 && a > 1.5 ? [(c * d - b * e) / k, (a * e - b * d) / k] : [a > 0 ? d / a : v[i], 0];
+  };
+  const laju = T.map((_, i) => Math.abs(cocok(i, .8)[1]));
+  T.forEach((t, i) => {
+    let m = 0;
+    for (let j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) m = Math.max(m, laju[j]);
+    const c = clamp((m - 0.5) / 1.8, 0, 1);
+    t.halus = cocok(i, HALUS + (HALUS_CEPAT - HALUS) * c)[0];
+  });
+}
+
+function saringRamalan(N) {
+  if (!N.jalur || !N.titik.length) { N.riwayatJ = []; N.halusJ = null; return; }
+  const t = N.titik[N.titik.length - 1].x;
+  const lajuDetik = Math.abs((N.lajuMenit || 0) / 60);
+  const a = 1 - Math.exp(-Math.max(.05, t - N.tJ) / (lajuDetik > 1.2 ? 0.4 : 1.0));
+  const a0 = N.titik[N.titik.length - 1].air;
+  N.riwayatJ.push(N.jalur.map(v => v - a0));
+  if (N.riwayatJ.length > 3) N.riwayatJ.shift();
+  const med = N.jalur.map((_, k) => {
+    const w = N.riwayatJ.map(r => r[k]).sort((p, q) => p - q), n = w.length;
+    return n % 2 ? w[(n - 1) / 2] : (w[n / 2 - 1] + w[n / 2]) / 2;
+  });
+  N.halusJ = N.halusJ ? N.halusJ.map((v, k) => v + a * (med[k] - v)) : med;
+  N.tJ = t;
+}
+
+function lengkung(P) {
+  const n = P.length, d = [], m = [];
+  for (let i = 0; i < n - 1; i++) d.push((P[i + 1][1] - P[i][1]) / (P[i + 1][0] - P[i][0]));
+  for (let i = 0; i < n; i++) m.push(i === 0 ? d[0] : i === n - 1 ? d[n - 2] : d[i - 1] * d[i] <= 0 ? 0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]));
+  const H = [P[0]];
+  for (let i = 0; i < n - 1; i++) {
+    const h = P[i + 1][0] - P[i][0];
+    for (let k = 1; k <= 10; k++) {
+      const u = k / 10, v = 1 - u;
+      H.push([
+        P[i][0] + u * h,
+        (1 + 2 * u) * v * v * P[i][1] + u * v * v * h * m[i] + u * u * (3 - 2 * u) * P[i + 1][1] - u * u * v * h * m[i + 1],
+      ]);
+    }
+  }
+  return H;
+}
+
+function garisRamalan(N) {
+  const T = N.titik;
+  const air = Math.max(0, T[T.length - 1].halus ?? T[T.length - 1].air);
+  const R = N.halusJ;
+  const pts = R
+    ? [[0, air], ...R.map((v, k) => [10 * k + 10, Math.max(0, air + v)])]
+    : [[0, air], [30, Math.max(0, (air + N.aiCm) / 2)], [60, Math.max(0, N.aiCm)]];
+  const K = lengkung(pts);
+  const H = [];
+  for (let m = 0; m <= 60; m++) {
+    let i = K.findIndex(q => q[0] >= m) - 1;
+    i = clamp(i, 0, K.length - 2);
+    const [p, q] = [K[i], K[i + 1]];
+    const y = q[0] > p[0] ? p[1] + (q[1] - p[1]) * (m - p[0]) / (q[0] - p[0]) : p[1];
+    H.push([m, Math.max(0, y)]);
+  }
+  return { P: H.filter(q => q[0] % 10 === 0), H };
+}
+
+function hitungPenanda(N) {
+  N.tanda = null; N.naikKe = N.menit = null;
+  if (!N.titik.length || N.aiCm == null || N.kini == null) return;
+  const H = garisRamalan(N).H;
+  const k = kelasJarak(N.hp - H[0][1]);
+  const atas = k < 3 ? N.hp - BATAS[k] : null;
+  const bawah = k > 0 ? N.hp - BATAS[k - 1] : null;
+  const n = atas == null ? null : H.find(q => q[1] >= atas);
+  const t = bawah == null ? null : H.find(q => q[0] > 0 && q[1] < bawah);
+  if (n && (!t || n[0] <= t[0])) {
+    N.tanda = { jenis: "naik", ke: k + 1, menit: n[0], cm: atas };
+    if (k + 1 > N.kini) { N.naikKe = k + 1; N.menit = Math.round(n[0]); }
+  } else if (t) {
+    N.tanda = { jenis: "turun", ke: k - 1, menit: t[0], cm: bawah };
+  }
+}
+
+/* ---------------- RENDER TAMPILAN ---------------- */
+function ikon(k) {
+  const b = [
+    '<circle cx="21" cy="21" r="19"/><path d="M12 22l6 6 12-13" class="g"/>',
+    '<path d="M21 3l19 34H2z"/><path d="M21 16v10M21 31v1" class="g"/>',
+    '<path d="M21 2l19 19-19 19L2 21z"/><path d="M21 12v12M21 29v1" class="g"/>',
+    '<path d="M13 2h16l11 11v16L29 40H13L2 29V13z"/><path d="M14 14l14 14M28 14L14 28" class="g"/>',
+  ][k];
+  return `<svg class="ikon" viewBox="0 0 42 42" aria-hidden="true" style="fill:var(${WARNA[k]})">${b.replace(/class="g"/g, `fill="none" stroke="${k === 1 || k === 2 ? "#191919" : "#fff"}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"`)}</svg>`;
+}
+
+function tampilStatus(el, k) {
+  el.innerHTML = k == null || k < 0 ? "-" : ikon(k) + `<span>${NAMA[k]}</span>`;
+}
+
+function formatLama(dtk) {
+  if (dtk < 60) return `${cm(dtk)} detik`;
+  const m = Math.floor(dtk / 60), s = Math.round(dtk % 60);
+  return `${m} mnt ${s} dtk`;
+}
+
+function renderPilihNode() {
+  const sel = $("pilihNode");
+  const ks = Object.keys(S.nodes);
+  if (!ks.length) {
+    sel.innerHTML = '<option value="">Menunggu node...</option>';
+    sel.disabled = true;
+    return;
+  }
+  sel.disabled = false;
+  const aktif = nodeAktif();
+  sel.innerHTML = ks.map(id => {
+    const n = S.nodes[id];
+    const tag = n.online === "offline" ? " [offline]" : "";
+    return `<option value="${esc(id)}" ${aktif && aktif.id === id ? "selected" : ""}>${esc(id)}${tag}</option>`;
+  }).join("");
+}
+
+function renderKalimat(N) {
+  const p = $("pesan"), s = $("sub"), kartu = $("pesanKartu");
+  if (S.conn === "error") {
+    kartu.hidden = false;
+    p.textContent = "Koneksi ke broker MQTT gagal.";
+    s.textContent = S.err || "Buka pengaturan ⚙ di kanan atas untuk memeriksa URL WebSocket atau kredensial EMQX.";
+    return;
+  }
+  if (S.conn === "disconnected") {
+    kartu.hidden = false;
+    p.textContent = "Koneksi broker MQTT terputus.";
+    s.textContent = "Buka pengaturan ⚙ lalu tekan Hubungkan & Subscribe untuk menyambung ulang.";
+    return;
+  }
+  if (N && N.online === "offline") {
+    kartu.hidden = false;
+    p.textContent = N.adaData ? `Node ${N.id} sedang OFFLINE — data lama.` : `Node ${N.id} sedang OFFLINE.`;
+    s.textContent = N.adaData
+      ? `Topik siagabanjir/${N.id}/online berisi "offline" (Last Will). Pembacaan terakhir pukul ${jamStr(N.terakhir)}.`
+      : `Topik siagabanjir/${N.id}/online berisi "offline" (Last Will). Menunggu alat menyala kembali.`;
+    return;
+  }
+  if (!N || !N.adaData) {
+    kartu.hidden = false;
+    p.textContent = S.conn === "connecting" ? "Menghubungkan ke broker MQTT..." : "Terhubung ke EMQX. Menunggu data alat...";
+    s.textContent = `Subscribe aktif: siagabanjir/${S.nodePattern}/data, status, online.`;
+    return;
+  }
+  if (N.gagal) {
+    kartu.hidden = false;
+    p.textContent = "Sensor jarak gagal membaca (jarak = -1).";
+    s.textContent = "Cek kabel sensor US-100 dan pastikan pelat berada di depannya.";
+    return;
+  }
+  // Normal & online: sembunyikan kartu pesan agar grafik melebar penuh (seperti dashboard_usb.html)
+  kartu.hidden = true;
+}
+
+function renderRel(N) {
+  const hp = N ? N.hp : H_PASANG_DEF;
+  BATAS = LEVEL.map(v => hp - v);
+  const X = j => 70 + clamp(j, 0, 22) / 22 * 910;
+  let h = "";
+  [[0, BATAS[2], 3], [BATAS[2], BATAS[1], 2], [BATAS[1], BATAS[0], 1], [BATAS[0], 22, 0]].forEach(([a, b, k]) => {
+    h += `<rect x="${X(a) + 1}" y="62" width="${X(b) - X(a) - 2}" height="26" rx="3" fill="var(${WARNA[k]})" opacity=".85"/>`
+      + `<text x="${(X(a) + X(b)) / 2}" y="112" text-anchor="middle" style="fill:var(--teks);font-weight:600;font-size:16px">${NAMA[k]}</text>`;
+  });
+  for (let j = 0; j <= 20; j += 4) {
+    h += `<path d="M${X(j)} 88v8" stroke="var(--teks2)"/><text x="${X(j)}" y="140" text-anchor="middle" style="font-size:16px">${j} cm</text>`;
+  }
+  h += `<rect x="8" y="50" width="50" height="50" rx="6" fill="var(--teks2)"/><circle cx="33" cy="64" r="8" fill="var(--kartu)"/><circle cx="33" cy="86" r="8" fill="var(--kartu)"/><text x="33" y="38" text-anchor="middle" style="font-size:16px">Sensor</text>`;
+  if (N && N.jarak != null && !N.gagal) {
+    h += `<rect x="${X(N.jarak) - 6}" y="42" width="12" height="58" rx="3" fill="var(--teks)" stroke="var(--kartu)" stroke-width="2"/>`
+      + `<text x="${X(N.jarak)}" y="32" text-anchor="middle" style="fill:var(--teks);font-weight:700;font-size:18px">pelat ${cm(N.jarak)}</text>`;
+  }
+  $("rel").innerHTML = h;
+}
+
+let skala = null;
+function tinggiGrafik() {
+  const g = $("grafik"), muat = matchMedia("(min-width:900px)").matches && g.clientWidth > 0;
+  const t = muat ? Math.round(clamp(g.clientHeight / g.clientWidth * 1000, 220, 900)) : 360;
+  g.setAttribute("viewBox", `0 0 1000 ${t}`);
+  return t;
+}
+
+function areaStatus(Y, x0, x1, mk, hp) {
+  const b = [0, ...BATAS.map(j => hp - j), mk];
+  return NAMA.map((n, k) => {
+    const atas = Y(b[k + 1]), bawah = Y(b[k]), t = (atas + bawah) / 2;
+    return `<rect x="${x0}" y="${atas}" width="${x1 - x0}" height="${bawah - atas}" fill="var(${WARNA[k]}2)"/>`
+      + (k ? `<path d="M${x0} ${bawah}H${x1}" stroke="var(${WARNA[k]})" stroke-width="2.5"/>` : "")
+      + `<rect x="${x1 + 6}" y="${atas + 1}" width="8" height="${bawah - atas - 2}" rx="2" fill="var(${WARNA[k]})"/>`
+      + `<text x="${x1 + 21}" y="${t - 1}" style="font-size:16px;font-weight:700;fill:var(--teks)">${n}</text>`
+      + `<text x="${x1 + 21}" y="${t + 16}" style="font-size:13px">${k < 3 ? `${+b[k].toFixed(1)}–${+b[k + 1].toFixed(1)} cm` : `≥ ${+b[3].toFixed(1)} cm`}</text>`;
+  }).join("");
+}
+
+const garis = (d, w, t) => `<path d="${d}" fill="none" stroke="var(--kartu)" stroke-width="${t + 3}" stroke-linejoin="round" opacity=".85"/><path d="${d}" fill="none" stroke="var(${w})" stroke-width="${t}" stroke-linejoin="round" stroke-linecap="round"/>`;
+
+function renderGrafik(N) {
+  const T = N ? N.titik : [];
+  const hp = N ? N.hp : H_PASANG_DEF;
+  const x0 = 46, x1 = 850, W = 30, xn = x1 - (x1 - x0) * 8 / (W + 8), y0 = tinggiGrafik() - 48, y1 = 34, mk = 24;
+  const kini = T.length ? T[T.length - 1].x : 0;
+  const X = v => x0 + (v - kini + W) / W * (xn - x0);
+  const F = m => xn + m / 60 * (x1 - xn);
+  const Y = v => y0 - clamp(v, 0, mk) / mk * (y0 - y1);
+  const tk = (x, y, t, a = "middle", st = "") => `<text x="${x}" y="${y}" text-anchor="${a}" style="font-size:15px;${st}">${t}</text>`;
+
+  $("grafikJudul").textContent = N
+    ? `Tinggi air di maket (cm) — ${N.id}: 30 detik terakhir & ramalan 1 jam ke depan`
+    : "Tinggi air di maket (cm): 30 detik terakhir dan ramalan 1 jam ke depan";
+  $("legenda").innerHTML = `<span><i style="background:var(--air)"></i>Tinggi air (Kalman)</span><span><i style="background:var(--ai)"></i>Ramalan AI (titik = tiap 10 mnt)</span>`;
+
+  let h = areaStatus(Y, x0, x1, mk, hp);
+  for (let v = 0; v <= 24; v += 4) h += `<path d="M${x0} ${Y(v)}H${x1}" stroke="var(--teks)" opacity=".12"/>` + tk(x0 - 8, Y(v) + 5, v, "end");
+  h += `<path d="M${xn} ${y1 - 8}V${y0}" stroke="var(--teks)" stroke-width="2"/>`
+    + tk(xn, 18, "SEKARANG", "middle", "fill:var(--teks);font-weight:700")
+    + tk((xn + x1) / 2 + 12, 18, "ramalan AI →");
+  h += tk(x0, y0 + 22, "30 dtk lalu", "start") + tk(X(kini - 20), y0 + 22, "20 dtk lalu") + tk(X(kini - 10), y0 + 22, "10 dtk lalu");
+  for (let m = 10; m <= 60; m += 10) {
+    h += `<path d="M${F(m)} ${y0}v6" stroke="var(--teks2)"/>`
+      + (m % 20 ? "" : tk(F(m), y0 + 22, `+${m} mnt`) + tk(F(m), y0 + 40, `(${m / 10} dtk)`, "middle", "font-size:13px"));
+  }
+
+  const L = T.filter(t => t.x >= kini - W);
+  if (L.length >= 2) {
+    h += garis("M" + L.map(t => X(t.x).toFixed(1) + " " + Y(t.halus ?? t.air).toFixed(1)).join("L"), "--air", 3.5);
+  } else if (L.length === 1) {
+    h += `<circle cx="${X(L[0].x)}" cy="${Y(L[0].air)}" r="6" fill="var(--air)" stroke="var(--kartu)" stroke-width="2"/>`;
+  } else {
+    h += tk((x0 + xn) / 2, (y0 + y1) / 2, "Menunggu data MQTT...");
+  }
+
+  const jejak = [];
+  const titikStatus = (x, y, k) => `<circle cx="${x}" cy="${y}" r="6" fill="var(${WARNA[k]})" stroke="var(--teks)" stroke-width="2"/>`;
+  if (N) {
+    N.riwayat.forEach(r => {
+      if (r.x < kini - W) return;
+      const x = X(r.x), y = Y(r.cm);
+      jejak.push({ x, y, isi: `<b>${r.ke > r.dari ? "▲ Naik" : "▼ Turun"} ke ${NAMA[r.ke]}</b><br>Jam ${r.jam}<br>Sebelumnya ${NAMA[r.dari]}, ${formatLama(r.lama)}` });
+      h += titikStatus(x, y, r.ke);
+    });
+  }
+
+  const air = L.length ? Math.max(0, L[L.length - 1].halus ?? L[L.length - 1].air) : null;
+  let jalur = null;
+  if (N && air != null && N.aiCm != null) {
+    const { P: titikWaktu, H } = garisRamalan(N);
+    const akhir = titikWaktu[titikWaktu.length - 1][1];
+    const Q = N.tanda;
+    jalur = H;
+    h += garis("M" + jalur.map(q => F(q[0]).toFixed(1) + " " + Y(q[1]).toFixed(1)).join("L"), "--ai", 3.5)
+      + titikWaktu.slice(1).map(q => `<circle cx="${F(q[0])}" cy="${Y(q[1])}" r="5" fill="var(--ai)" stroke="var(--kartu)" stroke-width="2"/>`).join("");
+    const ya = Y(akhir), tepi = 'paint-order:stroke;stroke:var(--kartu);stroke-width:5px;fill:var(--teks);font-weight:700';
+    h += `<circle cx="${x1}" cy="${ya}" r="6" fill="var(--ai)" stroke="var(--kartu)" stroke-width="2"/>`
+      + tk(x1 - 12, ya < 70 ? ya + 28 : ya - 12, `1 jam lagi: ${cm(akhir)} cm`, "end", tepi);
+    if (Q) {
+      const x = F(Q.menit), y = Y(Q.cm), m = Math.round(Q.menit);
+      h += titikStatus(x, y, Q.ke);
+      jejak.push({ x, y, isi: `<b>${Q.jenis === "naik" ? "Diramal naik" : "Diramal turun"} ke ${NAMA[Q.ke]}</b><br>±${m} menit lagi di sungai<br>(±${cm(Q.menit / 10)} detik di maket)` });
+    }
+    h += `<circle cx="${xn}" cy="${Y(air)}" r="6" fill="var(--air)" stroke="var(--kartu)" stroke-width="2"/>`;
+  }
+  h += `<path id="silang" d="" stroke="var(--teks2)"/>`;
+  $("grafik").innerHTML = h;
+  skala = { X, y0, y1, xn, jalur, jejak, T: L, mnt: px => (px - xn) / (x1 - xn) * 60 };
+}
+
+let kursor = null;
+$("grafik").addEventListener("pointermove", e => { kursor = { clientX: e.clientX, clientY: e.clientY }; melayang(kursor); });
+$("grafik").addEventListener("pointerleave", () => { kursor = null; $("tip").style.display = "none"; $("silang")?.setAttribute("d", ""); });
+
+function melayang(e) {
+  if (!skala || !skala.T.length) return;
+  const r = $("grafik").getBoundingClientRect();
+  const px = (e.clientX - r.left) / r.width * 1000;
+  const py = (e.clientY - r.top) / r.width * 1000;
+  const letak = () => {
+    const T = $("tip").style;
+    T.display = "block";
+    T.left = Math.min(e.clientX + 14, innerWidth - 210) + "px";
+    T.top = e.clientY + 14 + "px";
+  };
+  const J0 = (skala.jejak || []).filter(j => Math.hypot(j.x - px, j.y - py) < 16).pop();
+  if (J0) { $("silang").setAttribute("d", ""); $("tip").innerHTML = J0.isi; letak(); return; }
+  if (skala.xn && px > skala.xn && skala.jalur) {
+    const m = clamp(skala.mnt(px), 0, 60), J = skala.jalur;
+    let k = 1; while (k < J.length - 1 && J[k][0] < m) k++;
+    const [a, b] = [J[k - 1], J[k]];
+    const v = b[0] > a[0] ? a[1] + (b[1] - a[1]) * (m - a[0]) / (b[0] - a[0]) : b[1];
+    $("silang").setAttribute("d", `M${px} ${skala.y1}V${skala.y0}`);
+    $("tip").innerHTML = `+${Math.round(m)} menit lagi<br><b>${cm(v)} cm</b> ramalan AI`;
+    letak();
+    return;
+  }
+  const t = skala.T.reduce((p, q) => Math.abs(skala.X(q.x) - px) < Math.abs(skala.X(p.x) - px) ? q : p);
+  $("silang").setAttribute("d", `M${skala.X(t.x)} ${skala.y1}V${skala.y0}`);
+  $("tip").innerHTML = `Tinggi air<br><b>${cm(t.halus ?? t.air)} cm</b>` + (t.ai != null ? `<br><b>${cm(t.ai)} cm</b> ramalan AI` : "");
+  letak();
+}
+
+function renderRiwayat(N) {
+  const R = N ? N.riwayat.slice().reverse() : [];
+  $("btnHapus").hidden = !R.length;
+  const titik = k => `<i style="display:inline-block;width:12px;height:12px;border-radius:50%;background:var(${WARNA[k]});margin-right:6px"></i>`;
+  $("riwayatIsi").innerHTML = R.length
+    ? R.map(r => `<tr><td>${esc(r.jam)}</td><td>${r.ke > r.dari ? "▲ naik" : "▼ turun"}</td><td>${titik(r.dari)}${NAMA[r.dari]} → ${titik(r.ke)}<b>${NAMA[r.ke]}</b></td><td>${formatLama(r.lama)}</td></tr>`).join("")
+    : `<tr><td colspan="4">Belum ada perubahan status.</td></tr>`;
+}
+
+function renderLog() {
+  $("jmlLog").textContent = String(S.logs.length);
+  const el = $("log");
+  if (!$("lipatLog").open) return;
+  const list = S.logs.filter(m => S.filterKanal === "all" || m.kanal === S.filterKanal);
+  el.textContent = list.length
+    ? list.map(m => `[${jamStr(m.ts)}] ${m.topik} (Q${m.qos}${m.retain ? ",R" : ""})\n  ${m.teks}`).join("\n")
+    : "Belum ada pesan MQTT yang cocok.";
+}
+
+let antre = false;
+function gambarSegera() {
+  if (!antre) {
+    antre = true;
+    requestAnimationFrame(() => { antre = false; gambar(); });
+  }
+}
+
+function gambar() {
+  const N = nodeAktif();
+  if (N && N.titik.length) { saring(N.titik); hitungPenanda(N); }
+
+  const offline = Boolean(N && N.online === "offline");
+  $("kartuKini").classList.toggle("lama", offline);
+  $("kartuAi").classList.toggle("lama", offline);
+  document.body.classList.toggle("pantau", Boolean(N && N.adaData && !offline && !N.gagal && S.conn === "live"));
+
+  renderPilihNode();
+  renderKalimat(N);
+  renderRel(N);
+  renderGrafik(N);
+  if (kursor) melayang(kursor);
+  renderRiwayat(N);
+  renderLog();
+
+  // Status sekarang & laju
+  tampilStatus($("kini"), N ? N.kini : null);
+  if (N && N.adaData) {
+    const infoJarak = N.jarak != null ? `Tinggi ${cm(N.h)} cm (${N.hPct}%) · pelat ${cm(N.jarak)} cm` : "Sensor jarak gagal";
+    $("kiniA").textContent = offline ? `${infoJarak} (Data Lama)` : infoJarak;
+  } else {
+    $("kiniA").textContent = "Dihitung dari jarak (set point)";
+  }
+  const l = N ? N.lajuMenit : null;
+  $("laju").hidden = l == null;
+  if (l != null) {
+    $("laju").textContent = Math.abs(l) < 0.05
+      ? "Laju: air diam"
+      : l < 0
+      ? `Laju: turun ${cm(-l)} cm/menit`
+      : `Laju: naik ${cm(l)} cm/menit`;
+  }
+
+  // Ramalan AI
+  tampilStatus($("ai"), N ? N.ai : null);
+  $("aiJudul").textContent = `Ramalan AI ${S.detik} detik ke depan (1 jam di sungai)`;
+  if (N && N.aiCm != null) {
+    $("aiA").textContent = N.lajuMenit != null && N.lajuMenit < -0.05
+      ? `Air diramal turun ke ${cm(N.aiCm)} cm`
+      : `Air diramal mencapai ${cm(N.aiCm)} cm`;
+  } else {
+    $("aiA").textContent = N && N.adaData ? "AI sedang bersiap (ramal = -1)" : "Menunggu data dari broker MQTT";
+  }
+
+  const showAiW = Boolean(N && N.adaData && (N.eta >= 0 || (N.ai != null && N.kini != null)));
+  $("aiW").hidden = !showAiW;
+  if (showAiW) {
+    if (N.kini === 3) $("aiW").textContent = "Sudah AWAS";
+    else if (N.eta >= 0) $("aiW").textContent = `Perkiraan capai AWAS: ±${cm(N.eta)} menit (waktu maket)`;
+    else if (N.ai != null && N.ai < N.kini) $("aiW").textContent = `Turun ke ${NAMA[N.ai]} dalam 1 jam ke depan`;
+    else if (N.menit != null && N.naikKe != null) $("aiW").textContent = `${NAMA[N.naikKe]} dalam ±${N.menit} menit di sungai`;
+    else $("aiW").textContent = "Tidak diramal naik status";
+  }
+
+  // Sensor hujan
+  const awan = (isi, w) => `<svg class="ikon" viewBox="0 0 42 42" aria-hidden="true"><path d="M12 25a7 7 0 0 1 0-14 10 10 0 0 1 19-1 7.5 7.5 0 0 1 0 15z" fill="var(${w})"/>${isi}</svg>`;
+  if (!N || N.hujan == null) {
+    $("hujan").textContent = "-";
+    $("hujanA").textContent = "Menunggu data";
+  } else {
+    $("hujan").innerHTML = N.hujan
+      ? awan('<path d="M13 30l-3 8M22 30l-3 8M31 30l-3 8" stroke="var(--air)" stroke-width="3.5" stroke-linecap="round"/>', "--air") + "<span>HUJAN</span>"
+      : awan("", "--teks2") + "<span>TIDAK HUJAN</span>";
+    $("hujanA").textContent = `${N.sentuh} sentuhan air dalam 6 detik terakhir`;
+  }
+
+  // Pintu air (servo)
+  if (!N || N.servo == null) {
+    $("servo").textContent = "-";
+    $("servoA").textContent = "Mengikuti status / AI";
+  } else if (typeof N.servo === "number") {
+    $("servo").textContent = N.servo <= 0 ? "TERTUTUP" : `TERBUKA ${N.servo}°`;
+    $("servoA").textContent = "Sudut pintu air aktual";
+  } else if (String(N.servo).toLowerCase() === "auto") {
+    const st = N.statusAkhir ?? N.kini ?? 0;
+    const sudut = SUDUT_SERVO[clamp(st, 0, 3)];
+    $("servo").textContent = sudut <= 0 ? "TERTUTUP" : `TERBUKA ${sudut}°`;
+    $("servoA").textContent = `Mode otomatis (${NAMA[st]})`;
+  } else {
+    $("servo").textContent = String(N.servo).toUpperCase();
+    $("servoA").textContent = "Kendali manual (override AI)";
+  }
+
+  // Baterai / Sinyal WiFi (baterai belum dikirim firmware saat ini, tampilkan WiFi RSSI)
+  if (N && N.bat && N.bat.persen != null) {
+    $("batJudul").textContent = "Baterai";
+    $("batBar").hidden = false;
+    const w = N.bat.persen <= 15 ? "--awas" : N.bat.persen <= 35 ? "--waspada" : "--aman";
+    $("bat").textContent = `${N.bat.persen}%`;
+    $("batBar").firstElementChild.style.cssText = `width:${N.bat.persen}%;background:var(${w})`;
+    $("batA").textContent = (N.bat.v != null ? `${N.bat.v.toFixed(2).replace(".", ",")} V · ` : "")
+      + (N.rssi != null ? `WiFi ${N.rssi} dBm` : (N.bat.ada ? "Daya baterai (SW1 ON)" : "Daya USB"));
+  } else if (N && N.rssi != null) {
+    $("batJudul").textContent = "Sinyal WiFi";
+    const mutu = clamp(Math.round((N.rssi + 95) * 100 / 50), 5, 100);
+    const w = N.rssi >= -65 ? "--aman" : N.rssi >= -78 ? "--waspada" : "--awas";
+    $("batBar").hidden = false;
+    $("bat").textContent = `${N.rssi} dBm`;
+    $("batBar").firstElementChild.style.cssText = `width:${mutu}%;background:var(${w})`;
+    $("batA").textContent = `${N.online === "offline" ? "Offline (Data Lama)" : "Terhubung WiFi"} · baterai belum dikirim MQTT`;
+  } else {
+    $("batJudul").textContent = "Baterai / WiFi";
+    $("batBar").hidden = true;
+    $("bat").textContent = "-";
+    $("batA").textContent = "Menunggu data";
+  }
+}
+
+/* ---------------- KONEKSI EMQX + BACKEND /api/mqtt-config ---------------- */
+function setStatusConn(st, pesanGalat = "") {
+  S.conn = st;
+  S.err = pesanGalat;
+  const pil = $("statusPil"), lbl = $("sambung"), box = $("boxGalat");
+  pil.className = "status-pil";
+
+  if (st === "connecting") {
+    lbl.textContent = "Menghubungkan...";
+  } else if (st === "live") {
+    pil.classList.add(S.jeda ? "jeda" : "hidup");
+    lbl.textContent = S.jeda ? "Dijeda" : "EMQX terhubung";
+  } else if (st === "disconnected") {
+    pil.classList.add("putus");
+    lbl.textContent = "Terputus";
+  } else {
+    pil.classList.add("galat");
+    lbl.textContent = "Gagal koneksi";
+  }
+
+  box.hidden = !pesanGalat;
+  if (pesanGalat) box.textContent = pesanGalat;
+  gambarSegera();
+}
+
+function putusMqtt(diam = false) {
+  if (S.client) {
+    try { S.client.end(true); } catch {}
+    S.client = null;
+  }
+  if (!diam) setStatusConn("disconnected");
+}
+
+function subscribeSemua() {
+  if (!S.client || !S.client.connected) return;
+  daftarTopik(S.nodePattern).forEach(t => {
+    S.client.subscribe(t.topic, { qos: t.qos }, err => {
+      if (err) setStatusConn("error", `Gagal subscribe ${t.topic}: ${err.message}`);
+    });
+  });
+}
+
+function hubungEmqx(opsi = {}) {
+  const url = String(opsi.url ?? $("inUrl").value).trim();
+  const node = String(opsi.node ?? $("inNode").value).trim() || "+";
+  const keep = clamp(Number(opsi.keep ?? $("inKeep").value) || 30, 10, 600);
+  const cid = String(opsi.cid ?? $("inClient").value).trim() || acakClientId();
+  const user = String(opsi.user ?? $("inUser").value).trim();
+  const ketikPass = $("inPass").value;
+  const pakaiPassMem = opsi.pass === undefined && !ketikPass && url === S.url && user === S.auth.user;
+  const pass = opsi.pass !== undefined ? opsi.pass : (pakaiPassMem ? S.auth.pass : ketikPass);
+  const simpan = opsi.simpan !== false;
+
+  if (typeof window.mqtt === "undefined") {
+    setStatusConn("error", "Library MQTT.js belum termuat. Periksa koneksi internet untuk memuat unpkg.com/mqtt.");
+    return;
+  }
+  if (!/^wss?:\/\//i.test(url)) {
+    setStatusConn("error", "URL broker wajib memakai ws:// atau wss:// (contoh: wss://xxxx:8084/mqtt).");
+    return;
+  }
+  if (url.includes("ALAMAT_DEPLOYMENT")) {
+    setStatusConn("error", "Ganti ALAMAT_DEPLOYMENT dengan alamat deployment EMQX Cloud Serverless kamu.");
+    return;
+  }
+
+  const gantiTarget = url !== S.url || node !== S.nodePattern;
+  putusMqtt(true);
+
+  S.url = url;
+  S.nodePattern = node;
+  S.keepAlive = keep;
+  S.clientId = cid;
+  S.auth = { user, pass };
+  $("inClient").value = cid;
+  if (simpan) simpanCfgLokal(url, node, keep);
+
+  if (gantiTarget) {
+    S.nodes = {};
+    S.aktifId = "";
+    S.logs = [];
+  }
+
+  renderTabelTopik();
+  setStatusConn("connecting");
+
+  const cfg = { clientId: cid, keepalive: keep, clean: true, reconnectPeriod: 4000, connectTimeout: 12000 };
+  if (user) cfg.username = user;
+  if (pass) cfg.password = pass;
+
+  try {
+    const c = window.mqtt.connect(url, cfg);
+    S.client = c;
+    c.on("connect", () => { setStatusConn("live"); subscribeSemua(); });
+    c.on("reconnect", () => setStatusConn("connecting"));
+    c.on("message", (topik, buf, pkt) => {
+      prosesPesan(topik, buf ? buf.toString() : "", pkt && typeof pkt.qos === "number" ? pkt.qos : 0, Boolean(pkt && pkt.retain));
+    });
+    c.on("error", err => setStatusConn("error", `Error EMQX: ${err && err.message ? err.message : "Koneksi gagal."}`));
+    c.on("close", () => { if (S.client && S.conn !== "error") setStatusConn("disconnected"); });
+  } catch (err) {
+    setStatusConn("error", `Gagal memulai koneksi: ${err.message}`);
+  }
+}
+
+async function muatDariBackend() {
+  $("sumberCfg").textContent = "Memuat /api/mqtt-config...";
+  try {
+    const res = await fetch("/api/mqtt-config", { cache: "no-store", headers: { Accept: "application/json" } });
+    if (!(res.headers.get("content-type") || "").includes("application/json")) throw new Error("NO_API");
+    const data = await res.json();
+
+    if (!res.ok) {
+      $("sumberCfg").textContent = "Vercel Env (error)";
+      setStatusConn("error", data.error || `Gagal membaca /api/mqtt-config (HTTP ${res.status}).`);
+      return;
+    }
+
+    if (data.configured && data.brokerUrl) {
+      $("sumberCfg").textContent = "Vercel Env (/api/mqtt-config)";
+      $("inUrl").value = data.brokerUrl;
+      $("inNode").value = data.nodeIdPattern || "+";
+      $("inKeep").value = String(data.keepAlive || 30);
+      $("inUser").value = data.username || "";
+      $("inPass").value = "";
+      $("inPass").placeholder = data.password ? "Diisi dari Vercel Env" : "••••••••";
+      renderTabelTopik();
+      hubungEmqx({
+        url: data.brokerUrl,
+        node: data.nodeIdPattern || "+",
+        keep: data.keepAlive || 30,
+        user: data.username || "",
+        pass: data.password || "",
+        simpan: false,
+      });
+      return;
+    }
+
+    $("sumberCfg").textContent = "Vercel Env belum diisi";
+    if (data.nodeIdPattern) $("inNode").value = data.nodeIdPattern;
+    if (data.keepAlive) $("inKeep").value = String(data.keepAlive);
+    renderTabelTopik();
+    setStatusConn("error", data.message || "Environment variable EMQX_WSS_URL belum diisi di Vercel.");
+  } catch {
+    // Fallback saat dibuka statis lokal tanpa serverless Vercel
+    $("sumberCfg").textContent = "Lokal (tanpa API backend)";
+    $("inPass").placeholder = "••••••••";
+    hubungEmqx({ simpan: false });
+  }
+}
+
+/* ---------------- TEMA & EVENT ---------------- */
+function terapkanTema(tema) {
+  if (tema === "dark" || tema === "light") {
+    document.documentElement.setAttribute("data-theme", tema);
+    localStorage.setItem(KEY_TEMA, tema);
+  }
+  const gelap = tema === "dark" || (!tema && matchMedia("(prefers-color-scheme:dark)").matches);
+  $("btnTema").textContent = gelap ? "☀️" : "🌙";
+  gambarSegera();
+}
+
+function pasangEvent() {
+  // Tutup popover lain saat membuka salah satu
+  ["lipatLog", "lipatBroker"].forEach(id => {
+    $(id).addEventListener("toggle", () => {
+      if ($(id).open) {
+        const lain = id === "lipatLog" ? "lipatBroker" : "lipatLog";
+        $(lain).open = false;
+        if (id === "lipatLog") renderLog();
+      }
+    });
+  });
+
+  $("pilihNode").onchange = e => { S.aktifId = e.target.value; gambarSegera(); };
+  $("filterKanal").onchange = e => { S.filterKanal = e.target.value; renderLog(); };
+  $("btnBersihLog").onclick = () => { S.logs = []; renderLog(); };
+  $("btnHapus").onclick = () => { const N = nodeAktif(); if (N) { N.riwayat = []; gambarSegera(); } };
+
+  $("btnJeda").onclick = () => {
+    S.jeda = !S.jeda;
+    $("btnJeda").setAttribute("aria-pressed", String(S.jeda));
+    $("btnJeda").textContent = S.jeda ? "Lanjutkan" : "Jeda";
+    setStatusConn(S.conn, S.err);
+  };
+
+  $("btnTema").onclick = () => {
+    const cur = document.documentElement.getAttribute("data-theme");
+    const sedangGelap = cur === "dark" || (!cur && matchMedia("(prefers-color-scheme:dark)").matches);
+    terapkanTema(sedangGelap ? "light" : "dark");
+  };
+
+  $("statusPil").onclick = () => { $("lipatBroker").open = !$("lipatBroker").open; };
+  $("btnMuatEnv").onclick = () => muatDariBackend();
+  $("btnPresetPublik").onclick = () => { $("inUrl").value = DEFAULT_WSS; $("inUser").value = ""; $("inPass").value = ""; $("inKeep").value = "30"; };
+  $("btnPresetCloud").onclick = () => { $("inUrl").value = "wss://ALAMAT_DEPLOYMENT.ala.asia-southeast1.emqxsl.com:8084/mqtt"; $("inKeep").value = "30"; };
+  $("btnAcakId").onclick = () => { S.clientId = acakClientId(); $("inClient").value = S.clientId; };
+  $("inNode").oninput = renderTabelTopik;
+  $("btnPutus").onclick = () => putusMqtt(false);
+
+  $("formBroker").onsubmit = e => {
+    e.preventDefault();
+    $("sumberCfg").textContent = "Manual (browser ini)";
+    hubungEmqx({ simpan: true });
+    if (S.conn !== "error") $("lipatBroker").open = false;
+  };
+
+  addEventListener("resize", () => gambarSegera());
+}
+
+function mulai() {
+  terapkanTema(localStorage.getItem(KEY_TEMA));
+  $("inUrl").value = S.url;
+  $("inNode").value = S.nodePattern;
+  $("inKeep").value = String(S.keepAlive);
+  $("inClient").value = S.clientId;
+  renderTabelTopik();
+  pasangEvent();
+  gambar();
+  muatDariBackend();
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mulai);
+else mulai();
+</script>
 </body>
 </html>

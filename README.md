@@ -1,59 +1,36 @@
-# SiagaBanjir v0.5 — Dashboard Monitoring EMQX (`web-IoT-hmn`)
+# SiagaBanjir v0.5 — Dashboard Monitoring MQTT (`web-IoT-hmn`)
 
-Dashboard monitoring **satu halaman (read-only)** untuk sistem peringatan dini banjir **SiagaBanjir** yang tersambung langsung ke **EMQX Cloud Serverless** melalui arsitektur **Vercel Serverless API + EMQX WebSocket TLS (`wss://`)**.
+Dashboard monitoring **satu layar (read-only)** berbasis tampilan `dashboard_usb.html` yang telah diadaptasi ke **MQTT over WebSocket (`MQTT.js v5`)** dengan backend **Vercel Serverless API** untuk broker **EMQX Cloud Serverless** sesuai source code terbaru (`SiagaBanjir_source_IoT.zip`).
 
 ## Arsitektur
 
-- **Backend (Vercel Serverless Functions)**:
-  - `api/mqtt-config.js` (`GET /api/mqtt-config`) — Membaca konfigurasi EMQX Cloud dari **Environment Variables Vercel** (tanpa hardcode alamat/password di GitHub) dengan header `Cache-Control: no-store, private`.
-  - `api/health.js` (`GET /api/health`) — Cek status backend & validasi `EMQX_WSS_URL` tanpa mengekspos kredensial.
-- **Frontend (`index.html`, `styles.css`, `app.js`)**:
-  - Otomatis memuat `/api/mqtt-config` saat halaman dibuka, langsung terhubung ke `wss://...:8084/mqtt` dengan **Client ID unik per tab**, dan subscribe read-only ke topik SiagaBanjir.
-  - Menampilkan 4 KPI utama, grafik tren interaktif (garis ambang 4 / 8 / 12 cm), indikator tangki air, daftar node sensor (dengan penanda **Offline — Data Lama**), dan log pesan MQTT ringkas + inspector payload inline.
-  - Ikon **Informasi Broker (⚙)** di kanan atas menampilkan detail identitas MQTT aktif (host, Client ID otomatis, filter `NODE_ID`, status autentikasi, dan daftar topik subscribe) dalam mode read-only tanpa perlu input manual.
+- **Frontend ([`index.html`](index.html))** — Satu file mandiri (HTML + CSS + JS + SVG):
+  - Grafik SVG 30 detik terakhir + kurva **Ramalan AI 1 jam ke depan** dengan pita warna status (`AMAN`, `WASPADA`, `SIAGA`, `AWAS`) dan tooltip hover.
+  - Visual **Posisi pelat** terhadap sensor (`0–20 cm`), kartu **Status sekarang** & **Ramalan AI** dengan ikon bentuk+warna, kartu **Sensor hujan**, **Pintu air (servo)**, **Baterai / Sinyal WiFi (`rssi`)**, serta **Riwayat perubahan status**.
+  - Popover **Log MQTT** dan **⚙ Broker & Topik** (otomatis memuat `/api/mqtt-config`, tetap mendukung override manual), tombol **Jeda**, dan **Mode tampilan** (terang/gelap).
+- **Backend Vercel Serverless (`api/`)**:
+  - [`api/mqtt-config.js`](api/mqtt-config.js) (`GET /api/mqtt-config`) — Menyuplai `EMQX_WSS_URL`, akun dasbor read-only, `EMQX_NODE_ID`, dan `EMQX_KEEP_ALIVE` dari Environment Variables Vercel (`Cache-Control: no-store, private`).
+  - [`api/health.js`](api/health.js) (`GET /api/health`) — Cek status konfigurasi backend tanpa mengekspos kredensial.
 
-## Topik Subscribe Aktif (sesuai `EMQX.md`)
+## Topik Subscribe Aktif (`firmware/main/main.c` & `BACA_DULU_IOT.md`)
 
-| Topik | QoS | Retain |
-|---|---|---|
-| `siagabanjir/<NODE_ID>/data` | `0` | Tidak |
-| `siagabanjir/<NODE_ID>/status` | `1` | Ya |
-| `siagabanjir/<NODE_ID>/online` | `1` | Ya |
+| Topik | QoS | Retain | Isi |
+|---|---|---|---|
+| `siagabanjir/<NODE_ID>/data` | `0` | Tidak | JSON tiap 1 detik (`h`, `h_pct`, `jarak`, `laju`, `hujan`, `status`, `status_ai`, `ramal`, `status_ambang`, `eta`, `servo`, `rssi`) |
+| `siagabanjir/<NODE_ID>/status` | `1` | Ya | `AMAN`, `WASPADA`, `SIAGA`, `AWAS` |
+| `siagabanjir/<NODE_ID>/online` | `1` | Ya | `online` / `offline` (Last Will — otomatis ditandai **Data Lama** saat offline) |
 
-Topik `siagabanjir/<NODE_ID>/cmd` **tidak di-subscribe dan tidak di-publish** (dashboard murni monitoring read-only).
+Topik `siagabanjir/<NODE_ID>/cmd` **tidak di-subscribe dan tidak di-publish** (dashboard khusus monitoring).
 
-## Konfigurasi EMQX Cloud Serverless & Vercel
+## Konfigurasi Vercel Environment Variables
 
-### 1. Atur Hak Akses Read-Only di EMQX Cloud
-1. Buka **Access Control → Authentication**, buat akun khusus dasbor (terpisah dari akun ESP32).
-2. Buka **Access Control → Authorization**, beri akun dasbor izin **Allow → Subscribe** hanya untuk:
-   - `siagabanjir/+/data`
-   - `siagabanjir/+/status`
-   - `siagabanjir/+/online`
-3. **Tolak / jangan beri izin Publish** (terutama ke `siagabanjir/+/cmd`).
+Isi variabel berikut di **Vercel → Project Settings → Environment Variables** (lihat juga [`.env.example`](.env.example)), lalu **Redeploy**:
 
-### 2. Isi Environment Variables di Vercel
-Buka **Vercel Dashboard → Project → Settings → Environment Variables**, lalu tambahkan variabel berikut (lihat juga [`.env.example`](.env.example)):
+- `EMQX_WSS_URL` = `wss://<alamat-emqx-kamu>:8084/mqtt`
+- `EMQX_USERNAME` = username akun dasbor read-only
+- `EMQX_PASSWORD` = password akun dasbor read-only
+- `EMQX_NODE_ID` = `+` (semua node) atau nama spesifik (mis. `node1`)
+- `EMQX_KEEP_ALIVE` = `30`
+- `EMQX_ALLOWED_ORIGINS` *(opsional)*
 
-| Variabel | Wajib | Contoh Nilai |
-|---|---|---|
-| `EMQX_WSS_URL` | Ya | `wss://xxxx.ala.asia-southeast1.emqxsl.com:8884/mqtt` |
-| `EMQX_USERNAME` | Opsional* | `user_dasbor_readonly` |
-| `EMQX_PASSWORD` | Opsional* | `password_dasbor_readonly` |
-| `EMQX_NODE_ID` | Opsional | `+` (semua node) atau `node1` |
-| `EMQX_KEEP_ALIVE` | Opsional | `30` |
-| `EMQX_ALLOWED_ORIGINS` | Opsional | `https://namaproject.vercel.app` |
-
-*\*Wajib untuk EMQX Cloud Serverless; kosongkan hanya jika memakai broker publik.*
-
-> **Keamanan:** File `.env` / `.env.local` sudah diblokir di `.gitignore` agar kredensial tidak pernah ter-commit ke GitHub.
-
-### 3. Deploy & Verifikasi di Vercel
-1. Push folder `web-IoT-hmn` ke branch `main` GitHub.
-2. Import di Vercel dengan **Framework Preset:** `Other`, **Build Command:** *(kosong)*, **Output Directory:** `.`.
-3. Setelah deploy selesai, buka `https://<domain-kamu>.vercel.app/api/health` untuk memastikan `"envConfigured": true` dan `"hasCredentials": true`.
-4. Buka halaman utama — dashboard otomatis terhubung ke EMQX dan menampilkan data real-time saat ESP32 mengirim.
-
-## Menjalankan di Lokal
-
-- Salin `.env.example` menjadi `.env.local`, isi variabel EMQX-mu, lalu jalankan `vercel dev` agar endpoint `/api/mqtt-config` aktif di lokal.
+> Cek kesiapan setelah deploy di `https://<domain-kamu>.vercel.app/api/health`.
